@@ -727,7 +727,11 @@ export function DashboardTerminal() {
                               {h.poolReserveUsd !== null ? (
                                 <div>
                                   <div>{formatUsd(h.poolReserveUsd, true)}</div>
-                                  <div className="text-[10px] text-slate-500">Pool TVL</div>
+                                  <div className="text-[10px] text-slate-500">
+                                    {h.topPoolDex
+                                      ? `TVL · ${h.topPoolDex}`
+                                      : "Pool TVL"}
+                                  </div>
                                 </div>
                               ) : h.volume24hUsd !== null ? (
                                 <div>

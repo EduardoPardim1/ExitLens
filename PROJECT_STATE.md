@@ -47,11 +47,10 @@ src/
    - `validateSolanaAddress` enforces exact 32-byte Ed25519 Base58 decoding and proactively detects/blocks mnemonic phrases, JSON byte arrays, and 64-byte secret keys.
    - `fetchSolanaWalletSnapshot` queries `getBalance` plus `getTokenAccountsByOwner` for **both** Legacy SPL (`TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA`) and Token-2022 (`TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb`) in parallel.
 2. **Official CoinGecko API Verification & Tiered Client**:
-   - Verified live against `api.coingecko.com/api/v3`:
-     - `/api/v3/onchain/networks/solana/tokens/multi/{addresses}` returns HTTP `401` without an API key, and unlocks GeckoTerminal `total_reserve_in_usd` when `COINGECKO_API_KEY` is provided (`x-cg-demo-api-key` for Demo tier or `x-cg-pro-api-key` for Pro tier).
-     - `/api/v3/simple/token_price/solana` without a key enforces a 1-address-per-request limit (`error_code: 10012`).
-     - `/api/v3/simple/price?ids=...` operates cleanly keyless for mapped Solana ecosystem IDs (`solana`, `usd-coin`, `tether`, `jupiter-exchange-solana`, etc.).
-   - Implemented a 60-second server-side TTL cache matching CoinGecko Demo tier update cadence.
+   - Verified live against `pro-api.coingecko.com/api/v3` (Analyst Plan via server-side `.env.local`) and `api.coingecko.com/api/v3`:
+     - Pro / Analyst tier (`COINGECKO_API_TIER=pro`) uses `https://pro-api.coingecko.com/api/v3` with `x-cg-pro-api-key`, supporting **up to 50 token addresses per batch** on `/onchain/networks/solana/tokens/multi/{addresses}?include=top_pools` (returning real USD price, 24h DEX volume, `total_reserve_in_usd`, and primary DEX pool attribution such as `meteora` / `raydium-clmm`).
+     - Keyless fallback (`public-keyless`) uses `/api/v3/simple/price?ids=...` for mapped Solana ecosystem IDs (`solana`, `usd-coin`, `tether`, `jupiter-exchange-solana`, etc.).
+   - Implemented a 60-second server-side TTL cache and verified `.env.local` is ignored by `.gitignore`.
 3. **Mathematical Integrity & Anti-Fabrication Guardrails**:
    - Total pool TVL (`poolReserveUsd`) is halved (`* 0.5`) to approximate quote-side AMM capacity, then scaled by scenario depth (`1.0`, `0.55`, `0.25`) before computing constant-product impact `p / (depth + p)`.
    - Tokens without CoinGecko price matches are preserved as `Unpriced` (`null`) rather than assigned fabricated prices.
@@ -76,8 +75,8 @@ src/
 
 ## 4. Pending Features & Next Missions
 
-1. **Real-Key CoinGecko Validation**: Configure a free CoinGecko Demo API key in `.env.local` to validate `/onchain/networks/solana/tokens/multi/{addresses}` against long-tail SPL tokens end-to-end.
-2. **Pool-Level Drilldown & Top DEX Pools**: Fetch `/onchain/networks/solana/tokens/{address}/pools` to show specific Raydium / Orca / Meteora pool concentration and LP depth per token.
+- [x] CoinGecko Pro API (Analyst tier) configured in `.env.local` and validated against live Solana tokens
+- [ ] Pool-Level Drilldown & Top DEX Pools list (`/onchain/networks/solana/tokens/{address}/pools`) & historical OHLCV volatility metrics
 3. **Shareable Report URLs / Exportable PDF & Social Cards**: Persistent/encoded report snapshot URLs, printable executive risk sheet, and X/Twitter thread export for the hackathon media angle.
 4. **Expanded Token Registry / Jupiter Strict Metadata Lookup**: Resolve names/symbols/logos for unlisted long-tail mints automatically when CoinGecko on-chain returns sparse metadata.
 5. **Custom Stress Controls & Holding-Period Liquidation Horizon**: Allow treasuries to simulate multi-day TWAP liquidation vs. immediate market dump, and test custom shock sliders.

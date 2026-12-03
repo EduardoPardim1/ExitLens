@@ -52,6 +52,8 @@ export interface HoldingExitAnalysis {
   nominalUsd: number | null;
   poolReserveUsd: number | null;
   volume24hUsd: number | null;
+  topPoolName?: string | null;
+  topPoolDex?: string | null;
   liquiditySource: "geckoterminal-reserve" | "coingecko-volume-proxy" | "none";
   effectiveDepthUsd: number | null;
   estimatedSlippagePct: number | null;
@@ -263,6 +265,8 @@ export function buildPortfolioExitReport(params: {
           nominalUsd: null,
           poolReserveUsd: market?.poolReserveUsd ?? null,
           volume24hUsd: market?.volume24hUsd ?? null,
+          topPoolName: market?.topPoolName ?? null,
+          topPoolDex: market?.topPoolDex ?? null,
           liquiditySource: market?.liquiditySource ?? "none",
           effectiveDepthUsd: null,
           estimatedSlippagePct: null,
@@ -304,6 +308,8 @@ export function buildPortfolioExitReport(params: {
         nominalUsd,
         poolReserveUsd: market?.poolReserveUsd ?? null,
         volume24hUsd: market?.volume24hUsd ?? null,
+        topPoolName: market?.topPoolName ?? null,
+        topPoolDex: market?.topPoolDex ?? null,
         liquiditySource: market?.liquiditySource ?? "none",
         effectiveDepthUsd,
         estimatedSlippagePct: exitCalc.estimatedSlippagePct,

@@ -11,6 +11,8 @@ export interface CoinGeckoTokenMarketData {
   marketCapUsd: number | null;
   priceChange24hPct: number | null;
   poolReserveUsd: number | null;
+  topPoolName?: string | null;
+  topPoolDex?: string | null;
   liquiditySource: "geckoterminal-reserve" | "coingecko-volume-proxy" | "none";
   sourceEndpoint: string;
 }
@@ -30,7 +32,7 @@ interface CacheEntry {
   data: CoinGeckoTokenMarketData;
 }
 
-// Align with CoinGecko Demo tier 60-second refresh cadence
+// Align with CoinGecko Onchain 60-second refresh cadence
 const CACHE_TTL_MS = 60_000;
 const tokenMarketCache = new Map<string, CacheEntry>();
 
@@ -39,6 +41,7 @@ export function getCoinGeckoConfig(): {
   tier: CoinGeckoAuthTier;
   baseUrl: string;
   headers: Record<string, string>;
+  onchainBatchLimit: number;
 } {
   const rawKey = process.env.COINGECKO_API_KEY?.trim() || "";
   const rawTier = process.env.COINGECKO_API_TIER?.trim().toLowerCase();
@@ -49,6 +52,7 @@ export function getCoinGeckoConfig(): {
       tier: "public-keyless",
       baseUrl: "https://api.coingecko.com/api/v3",
       headers: { Accept: "application/json" },
+      onchainBatchLimit: 1,
     };
   }
 
@@ -61,6 +65,8 @@ export function getCoinGeckoConfig(): {
         Accept: "application/json",
         "x-cg-pro-api-key": rawKey,
       },
+      // Analyst / Pro plans support up to 50 token addresses per /onchain/tokens/multi call
+      onchainBatchLimit: 50,
     };
   }
 
@@ -72,13 +78,14 @@ export function getCoinGeckoConfig(): {
       Accept: "application/json",
       "x-cg-demo-api-key": rawKey,
     },
+    onchainBatchLimit: 30,
   };
 }
 
 async function fetchJsonWithTimeout<T>(
   url: string,
   headers: Record<string, string>,
-  timeoutMs = 10_000
+  timeoutMs = 12_000
 ): Promise<{ status: number; data: T | null; error?: string }> {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
@@ -122,6 +129,22 @@ type SimplePriceResponse = Record<
   }
 >;
 
+interface OnchainPoolIncluded {
+  id?: string;
+  type?: string;
+  attributes?: {
+    name?: string;
+    reserve_in_usd?: string | null;
+  };
+  relationships?: {
+    dex?: {
+      data?: {
+        id?: string;
+      };
+    };
+  };
+}
+
 interface OnchainMultiTokensResponse {
   data?: Array<{
     id?: string;
@@ -137,7 +160,13 @@ interface OnchainMultiTokensResponse {
         h24?: string | null;
       };
     };
+    relationships?: {
+      top_pools?: {
+        data?: Array<{ id?: string; type?: string }>;
+      };
+    };
   }>;
+  included?: OnchainPoolIncluded[];
 }
 
 function parseNumeric(val: string | number | null | undefined): number | null {
@@ -146,15 +175,17 @@ function parseNumeric(val: string | number | null | undefined): number | null {
   return Number.isFinite(num) && num >= 0 ? num : null;
 }
 
+function chunkArray<T>(items: T[], size: number): T[][] {
+  const chunks: T[][] = [];
+  for (let i = 0; i < items.length; i += size) {
+    chunks.push(items.slice(i, i + size));
+  }
+  return chunks;
+}
+
 /**
  * Queries CoinGecko server-side for Solana native and SPL token prices,
- * 24h volumes, and on-chain DEX reserve liquidity where available.
- *
- * Behavior by auth tier:
- * - Demo / Pro (COINGECKO_API_KEY configured): Uses /onchain/networks/solana/tokens/multi
- *   for DEX pool reserve + price + volume across up to 30 mints per batch, plus /simple/price.
- * - Keyless Public Fallback: Uses /simple/price?ids=... for known CoinGecko IDs (SOL, USDC, JUP, etc.)
- *   because /onchain/* requires an API key (HTTP 401) and /simple/token_price is capped at 1 address.
+ * 24h volumes, and on-chain DEX reserve liquidity + top pool metadata.
  */
 export async function fetchCoinGeckoSolanaMarketData(
   mints: string[]
@@ -238,6 +269,8 @@ export async function fetchCoinGeckoSolanaMarketData(
             priceChange24hPct:
               typeof quote.usd_24h_change === "number" ? quote.usd_24h_change : null,
             poolReserveUsd: null,
+            topPoolName: null,
+            topPoolDex: null,
             liquiditySource: volume24h ? "coingecko-volume-proxy" : "none",
             sourceEndpoint: "/api/v3/simple/price",
           };
@@ -248,26 +281,50 @@ export async function fetchCoinGeckoSolanaMarketData(
     }
   }
 
-  // 2. When API key is configured, enrich SPL tokens via Onchain API (GeckoTerminal reserves)
-  const splMints = uncachedMints.filter((m) => m !== NATIVE_SOL_MINT).slice(0, 30);
+  // 2. When API key is configured, enrich SPL tokens via Onchain API (50/batch on Pro/Analyst, 30/batch on Demo)
+  const splMints = uncachedMints.filter((m) => m !== NATIVE_SOL_MINT).slice(0, 150);
 
   if (splMints.length > 0 && config.apiKey && !rateLimited) {
-    const onchainUrl = `${config.baseUrl}/onchain/networks/solana/tokens/multi/${encodeURIComponent(
-      splMints.join(",")
-    )}`;
-    const onchainRes = await fetchJsonWithTimeout<OnchainMultiTokensResponse>(
-      onchainUrl,
-      config.headers
+    const batches = chunkArray(splMints, config.onchainBatchLimit);
+    const batchResults = await Promise.all(
+      batches.map((batch) => {
+        const onchainUrl = `${config.baseUrl}/onchain/networks/solana/tokens/multi/${encodeURIComponent(
+          batch.join(",")
+        )}?include=top_pools`;
+        return fetchJsonWithTimeout<OnchainMultiTokensResponse>(onchainUrl, config.headers);
+      })
     );
 
-    if (onchainRes.status === 429) {
-      rateLimited = true;
-      warnings.push("CoinGecko onchain rate limit (429) reached.");
-    } else if (onchainRes.data?.data) {
+    for (const onchainRes of batchResults) {
+      if (onchainRes.status === 429) {
+        rateLimited = true;
+        warnings.push("CoinGecko onchain rate limit (429) reached.");
+        continue;
+      }
+
+      if (!onchainRes.data?.data) {
+        if (onchainRes.error) {
+          warnings.push(
+            `CoinGecko onchain reserve query returned ${onchainRes.error}; falling back where available.`
+          );
+        }
+        continue;
+      }
+
+      const poolMap = new Map<string, OnchainPoolIncluded>();
+      for (const inc of onchainRes.data.included ?? []) {
+        if (inc.id) poolMap.set(inc.id, inc);
+      }
+
       for (const item of onchainRes.data.data) {
         const attr = item.attributes;
         const mint = attr?.address;
         if (!mint) continue;
+
+        const topPoolId = item.relationships?.top_pools?.data?.[0]?.id;
+        const topPool = topPoolId ? poolMap.get(topPoolId) : undefined;
+        const topPoolName = topPool?.attributes?.name ?? null;
+        const topPoolDex = topPool?.relationships?.dex?.data?.id ?? null;
 
         const existing = resultTokens[mint];
         const priceUsd = parseNumeric(attr.price_usd) ?? existing?.priceUsd ?? null;
@@ -285,6 +342,8 @@ export async function fetchCoinGeckoSolanaMarketData(
           marketCapUsd,
           priceChange24hPct: existing?.priceChange24hPct ?? null,
           poolReserveUsd,
+          topPoolName,
+          topPoolDex,
           liquiditySource:
             poolReserveUsd !== null && poolReserveUsd > 0
               ? "geckoterminal-reserve"
@@ -296,14 +355,10 @@ export async function fetchCoinGeckoSolanaMarketData(
         resultTokens[mint] = entry;
         tokenMarketCache.set(mint, { expiresAt: now + CACHE_TTL_MS, data: entry });
       }
-    } else if (onchainRes.error) {
-      warnings.push(
-        `CoinGecko onchain reserve query returned ${onchainRes.error}; falling back to /simple/token_price/solana.`
-      );
     }
 
     // 3. Fallback for any remaining SPL mints not returned by /onchain
-    const missingMints = splMints.filter((m) => !resultTokens[m]?.priceUsd);
+    const missingMints = splMints.filter((m) => !resultTokens[m]?.priceUsd).slice(0, 50);
     if (missingMints.length > 0 && !rateLimited) {
       const simpleTokenUrl = `${config.baseUrl}/simple/token_price/solana?contract_addresses=${encodeURIComponent(
         missingMints.join(",")
@@ -331,6 +386,8 @@ export async function fetchCoinGeckoSolanaMarketData(
             priceChange24hPct:
               typeof item.usd_24h_change === "number" ? item.usd_24h_change : null,
             poolReserveUsd: null,
+            topPoolName: null,
+            topPoolDex: null,
             liquiditySource: volume24hUsd ? "coingecko-volume-proxy" : "none",
             sourceEndpoint: "/api/v3/simple/token_price/solana",
           };
@@ -363,6 +420,8 @@ export async function fetchCoinGeckoSolanaMarketData(
           priceChange24hPct:
             typeof item.usd_24h_change === "number" ? item.usd_24h_change : null,
           poolReserveUsd: null,
+          topPoolName: null,
+          topPoolDex: null,
           liquiditySource: volume24hUsd ? "coingecko-volume-proxy" : "none",
           sourceEndpoint: "/api/v3/simple/token_price/solana",
         };
