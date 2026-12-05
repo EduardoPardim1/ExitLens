@@ -1,3 +1,4 @@
+import { USDC } from "@/lib/quote";
 import type { CoinGeckoAuthTier, CoinGeckoTokenMarketData } from "@/lib/coingecko/client";
 import type { RawTokenHolding } from "@/lib/solana/rpc";
 import { getKnownTokenMetadata } from "@/lib/solana/tokens";
@@ -20,7 +21,7 @@ export const MARKET_SCENARIOS: Record<MarketScenarioId, MarketScenarioConfig> = 
     id: "normal",
     label: "Normal Market",
     shortLabel: "Normal",
-    description: "Current observed DEX depth with standard AMM price impact and zero panic shock.",
+    description: "Hypothetical balanced pool with standard AMM price impact and zero panic shock.",
     liquidityDepthFactor: 1.0,
     marketShockHaircut: 0.0,
   },
@@ -48,24 +49,27 @@ export interface HoldingExitAnalysis {
   name: string;
   program: "native" | "spl-token" | "token-2022";
   amount: number;
+  decimals: number;
+  rawAmount?: string;
   priceUsd: number | null;
   nominalUsd: number | null;
   poolReserveUsd: number | null;
   volume24hUsd: number | null;
   topPoolName?: string | null;
   topPoolDex?: string | null;
-  liquiditySource: "geckoterminal-reserve" | "coingecko-volume-proxy" | "none";
+  liquiditySource: "geckoterminal-reserve" | "none";
   effectiveDepthUsd: number | null;
   estimatedSlippagePct: number | null;
   estimatedExitUsd: number | null;
   haircutUsd: number | null;
   recoveryRatio: number | null;
   portfolioWeightPct: number | null;
-  riskTier: "liquid" | "moderate" | "illiquid" | "unpriced";
+  riskTier: "liquid" | "moderate" | "illiquid" | "unpriced" | "unknown";
   isStablecoin: boolean;
 }
 
 export interface PortfolioExitReport {
+  usdcPrice: number | null;
   address: string;
   isSimulated: boolean;
   simulationLabel?: string;
@@ -77,42 +81,39 @@ export interface PortfolioExitReport {
   coingeckoKeyConfigured: boolean;
   pricedTokenCount: number;
   unpricedTokenCount: number;
-  totalNominalUsd: number;
-  totalEstimatedExitUsd: number;
-  totalHaircutUsd: number;
-  overallRecoveryRatio: number;
+  totalNominalUsd: number | null;
+  totalEstimatedExitUsd: number | null;
+  totalHaircutUsd: number | null;
+  overallRecoveryRatio: number | null;
   /** Herfindahl-Hirschman Index normalized 0..100 */
-  concentrationScore: number;
-  top1SharePct: number;
-  top3SharePct: number;
-  illiquidExposurePct: number;
-  exitGrade: "A" | "B" | "C" | "D" | "F";
-  riskLevel: "Low" | "Moderate" | "Elevated" | "Severe";
+  concentrationScore: number | null;
+  top1SharePct: number | null;
+  top3SharePct: number | null;
+  illiquidExposurePct: number | null;
+  exitGrade: "A" | "B" | "C" | "D" | "F" | null;
+  riskLevel: "Low" | "Moderate" | "Elevated" | "Severe" | null;
   holdings: HoldingExitAnalysis[];
   warnings: string[];
   scenarioComparison: Array<{
     id: MarketScenarioId;
     label: string;
-    nominalUsd: number;
-    estimatedExitUsd: number;
-    haircutUsd: number;
-    recoveryRatio: number;
+    nominalUsd: number | null;
+    estimatedExitUsd: number | null;
+    haircutUsd: number | null;
+    recoveryRatio: number | null;
   }>;
 }
 
 /**
- * Estimates the quote-side depth available for an immediate liquidation.
- * Total pool reserve is NEVER treated as guaranteed exit value:
- * in a 50/50 pool only ~50% is quote-side capacity, and even less during stress.
- * If only 24h volume is available, a conservative 10% daily volume depth proxy is used (8% for stablecoins gets 35%).
+ * Hypothetical balanced constant-product pool using the top pool alone.
  */
 export function resolveEffectiveDepthUsd(params: {
   poolReserveUsd: number | null;
   volume24hUsd: number | null;
   isStablecoin: boolean;
   scenario: MarketScenarioConfig;
-}): { effectiveDepthUsd: number | null; usedSource: "reserve" | "volume-proxy" | "none" } {
-  const { poolReserveUsd, volume24hUsd, isStablecoin, scenario } = params;
+}): { effectiveDepthUsd: number | null; usedSource: "reserve" | "none" } {
+  const { poolReserveUsd, scenario } = params;
 
   if (poolReserveUsd !== null && poolReserveUsd > 0) {
     const baseQuoteDepth = poolReserveUsd * 0.5;
@@ -122,21 +123,11 @@ export function resolveEffectiveDepthUsd(params: {
     };
   }
 
-  if (volume24hUsd !== null && volume24hUsd > 0) {
-    // Conservative proxy: 12% of 24h volume as immediate orderbook/AMM depth (higher for deep stables)
-    const proxyFactor = isStablecoin ? 0.35 : 0.12;
-    const baseQuoteDepth = volume24hUsd * proxyFactor;
-    return {
-      effectiveDepthUsd: baseQuoteDepth * scenario.liquidityDepthFactor,
-      usedSource: "volume-proxy",
-    };
-  }
-
   return { effectiveDepthUsd: null, usedSource: "none" };
 }
 
 /**
- * Computes conservative AMM constant-product slippage + scenario shock for a single position.
+ * Computes hypothetical AMM constant-product slippage + scenario shock for a single position.
  */
 export function calculateSingleAssetExit(params: {
   nominalUsd: number;
@@ -144,46 +135,25 @@ export function calculateSingleAssetExit(params: {
   isStablecoin: boolean;
   scenario: MarketScenarioConfig;
 }): {
-  estimatedSlippagePct: number;
-  estimatedExitUsd: number;
-  haircutUsd: number;
-  recoveryRatio: number;
+  estimatedSlippagePct: number | null;
+  estimatedExitUsd: number | null;
+  haircutUsd: number | null;
+  recoveryRatio: number | null;
 } {
   const { nominalUsd, effectiveDepthUsd, isStablecoin, scenario } = params;
 
-  if (nominalUsd <= 0) {
-    return {
-      estimatedSlippagePct: 0,
-      estimatedExitUsd: 0,
-      haircutUsd: 0,
-      recoveryRatio: 1,
-    };
+  if (effectiveDepthUsd === null || effectiveDepthUsd <= 0 || nominalUsd <= 0) {
+    return { estimatedSlippagePct: null, estimatedExitUsd: null, haircutUsd: null, recoveryRatio: null };
   }
 
-  if (effectiveDepthUsd === null || effectiveDepthUsd <= 0) {
-    // Priced token with zero observed liquidity depth -> assume severe 85-95% haircut
-    const fallbackSlippage = 0.85;
-    const shock = isStablecoin ? scenario.marketShockHaircut * 0.15 : scenario.marketShockHaircut;
-    const recoveryRatio = Math.max(0.02, (1 - fallbackSlippage) * (1 - shock));
-    const estimatedExitUsd = nominalUsd * recoveryRatio;
-    return {
-      estimatedSlippagePct: fallbackSlippage,
-      estimatedExitUsd,
-      haircutUsd: nominalUsd - estimatedExitUsd,
-      recoveryRatio,
-    };
-  }
-
-  // Constant-product impact: impact = position / (effectiveDepth + position)
-  const rawSlippage = nominalUsd / (effectiveDepthUsd + nominalUsd);
-  const estimatedSlippagePct = Math.min(0.98, Math.max(0, rawSlippage));
+  const estimatedSlippagePct = nominalUsd / (effectiveDepthUsd + nominalUsd);
 
   // Stablecoins absorb only a fraction of correlated beta shock (de-peg tail risk)
   const effectiveShock = isStablecoin
     ? scenario.marketShockHaircut * 0.1
     : scenario.marketShockHaircut;
 
-  const recoveryRatio = Math.max(0.01, (1 - estimatedSlippagePct) * (1 - effectiveShock));
+  const recoveryRatio = (effectiveDepthUsd / (effectiveDepthUsd + nominalUsd)) * (1 - effectiveShock);
   const estimatedExitUsd = nominalUsd * recoveryRatio;
   const haircutUsd = Math.max(0, nominalUsd - estimatedExitUsd);
 
@@ -198,9 +168,10 @@ export function calculateSingleAssetExit(params: {
 export function classifyRiskTier(params: {
   nominalUsd: number | null;
   recoveryRatio: number | null;
-}): "liquid" | "moderate" | "illiquid" | "unpriced" {
+}): "liquid" | "moderate" | "illiquid" | "unpriced" | "unknown" {
   const { nominalUsd, recoveryRatio } = params;
-  if (nominalUsd === null || recoveryRatio === null) return "unpriced";
+  if (nominalUsd === null) return "unpriced";
+  if (recoveryRatio === null) return "unknown";
   if (recoveryRatio >= 0.9) return "liquid";
   if (recoveryRatio >= 0.65) return "moderate";
   return "illiquid";
@@ -260,7 +231,7 @@ export function buildPortfolioExitReport(params: {
           symbol,
           name,
           program: holding.program,
-          amount: holding.amount,
+          amount: holding.amount, decimals: holding.decimals, rawAmount: holding.rawAmount,
           priceUsd: null,
           nominalUsd: null,
           poolReserveUsd: market?.poolReserveUsd ?? null,
@@ -288,7 +259,11 @@ export function buildPortfolioExitReport(params: {
         scenario: sc,
       });
 
-      const exitCalc = calculateSingleAssetExit({
+      const depeg = sc.marketShockHaircut * 0.1;
+      const exitCalc = holding.mint === USDC ? {
+        estimatedSlippagePct: 0, recoveryRatio: 1-depeg,
+        estimatedExitUsd: nominalUsd*(1-depeg), haircutUsd: nominalUsd*depeg,
+      } : calculateSingleAssetExit({
         nominalUsd,
         effectiveDepthUsd,
         isStablecoin,
@@ -296,14 +271,14 @@ export function buildPortfolioExitReport(params: {
       });
 
       totalNominalUsd += nominalUsd;
-      totalEstimatedExitUsd += exitCalc.estimatedExitUsd;
+      totalEstimatedExitUsd += exitCalc.estimatedExitUsd ?? 0;
 
       return {
         mint: holding.mint,
         symbol,
         name,
         program: holding.program,
-        amount: holding.amount,
+        amount: holding.amount, decimals: holding.decimals, rawAmount: holding.rawAmount,
         priceUsd,
         nominalUsd,
         poolReserveUsd: market?.poolReserveUsd ?? null,
@@ -311,7 +286,7 @@ export function buildPortfolioExitReport(params: {
         topPoolName: market?.topPoolName ?? null,
         topPoolDex: market?.topPoolDex ?? null,
         liquiditySource: market?.liquiditySource ?? "none",
-        effectiveDepthUsd,
+        effectiveDepthUsd: holding.mint === USDC ? null : effectiveDepthUsd,
         estimatedSlippagePct: exitCalc.estimatedSlippagePct,
         estimatedExitUsd: exitCalc.estimatedExitUsd,
         haircutUsd: exitCalc.haircutUsd,
@@ -356,23 +331,26 @@ export function buildPortfolioExitReport(params: {
     const overallRecoveryRatio =
       totalNominalUsd > 0 ? totalEstimatedExitUsd / totalNominalUsd : 1;
 
+    const covered = totalNominalUsd > 0 && preliminary.every(h => h.riskTier !== "unknown");
     return {
       holdings: preliminary,
       pricedTokenCount,
       unpricedTokenCount,
       totalNominalUsd,
-      totalEstimatedExitUsd,
-      totalHaircutUsd,
-      overallRecoveryRatio,
+      totalEstimatedExitUsd: covered ? totalEstimatedExitUsd : null,
+      totalHaircutUsd: covered ? totalHaircutUsd : null,
+      overallRecoveryRatio: covered ? overallRecoveryRatio : null,
       concentrationScore: Math.min(100, Math.round(hhi)),
       top1SharePct,
       top3SharePct,
-      illiquidExposurePct,
+      illiquidExposurePct: covered ? illiquidExposurePct : null,
     };
   };
 
   const primary = computeForScenario(scenario);
-  const { exitGrade, riskLevel } = computeExitGrade(
+  const { exitGrade, riskLevel } = primary.unpricedTokenCount > 0 || (!params.isSimulated && !!params.warnings?.length) || primary.overallRecoveryRatio === null || primary.illiquidExposurePct === null
+    ? { exitGrade: null, riskLevel: null }
+    : computeExitGrade(
     primary.overallRecoveryRatio,
     primary.illiquidExposurePct,
     primary.concentrationScore
@@ -381,20 +359,23 @@ export function buildPortfolioExitReport(params: {
   const scenarioComparison = (["normal", "stressed", "crisis"] as MarketScenarioId[]).map(
     (id) => {
       const sc = MARKET_SCENARIOS[id];
-      const computed = computeForScenario(sc);
+      const subset = computeForScenario(sc).holdings.filter(h=>h.estimatedExitUsd!==null);
+      const basis = subset.reduce((n,h)=>n+h.nominalUsd!,0);
+      const exit = subset.reduce((n,h)=>n+h.estimatedExitUsd!,0);
       return {
         id,
         label: sc.shortLabel,
-        nominalUsd: computed.totalNominalUsd,
-        estimatedExitUsd: computed.totalEstimatedExitUsd,
-        haircutUsd: computed.totalHaircutUsd,
-        recoveryRatio: computed.overallRecoveryRatio,
+        nominalUsd: basis || null,
+        estimatedExitUsd: basis ? exit : null,
+        haircutUsd: basis ? basis-exit : null,
+        recoveryRatio: basis ? exit/basis : null,
       };
     }
   );
 
   return {
     address: params.address,
+    usdcPrice: params.marketData[USDC]?.priceUsd || null,
     isSimulated: params.isSimulated,
     simulationLabel: params.simulationLabel,
     scenario,
@@ -405,18 +386,23 @@ export function buildPortfolioExitReport(params: {
     coingeckoKeyConfigured: params.coingeckoKeyConfigured,
     pricedTokenCount: primary.pricedTokenCount,
     unpricedTokenCount: primary.unpricedTokenCount,
-    totalNominalUsd: primary.totalNominalUsd,
+    totalNominalUsd: primary.pricedTokenCount ? primary.totalNominalUsd : null,
     totalEstimatedExitUsd: primary.totalEstimatedExitUsd,
     totalHaircutUsd: primary.totalHaircutUsd,
     overallRecoveryRatio: primary.overallRecoveryRatio,
-    concentrationScore: primary.concentrationScore,
-    top1SharePct: primary.top1SharePct,
-    top3SharePct: primary.top3SharePct,
+    concentrationScore: primary.pricedTokenCount ? primary.concentrationScore : null,
+    top1SharePct: primary.pricedTokenCount ? primary.top1SharePct : null,
+    top3SharePct: primary.pricedTokenCount ? primary.top3SharePct : null,
     illiquidExposurePct: primary.illiquidExposurePct,
     exitGrade,
     riskLevel,
     holdings: primary.holdings,
-    warnings: params.warnings ?? [],
+    warnings: [
+      ...(params.warnings ?? []),
+      "USDC needs no swap or depth. Its stress loss is hypothetical USD depreciation only. Other assets assume a 50/50 pool. Live pairs require wrapped SOL, USDC or USDT as counterasset. Active ranges, fees and shared routes are unknown. Execution may be better, worse or impossible.",
+      ...(primary.unpricedTokenCount ? ["Subtotals exclude unpriced holdings. Overall risk is unknown."] : []),
+      ...(primary.overallRecoveryRatio === null ? ["Exit totals and grade unavailable. A price and positive pool reserve are required for each converted position."] : []),
+    ],
     scenarioComparison,
   };
 }

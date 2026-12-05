@@ -22,7 +22,16 @@ describe("ExitLens liquidity & exit-value model", () => {
     expect(depth.effectiveDepthUsd).toBe(100_000);
   });
 
-  it("computes conservative constant-product slippage lower than nominal value", () => {
+  it("never pays out more than modeled depth for oversized positions", () => {
+    const result = calculateSingleAssetExit({
+      nominalUsd: 1e12, effectiveDepthUsd: 10, isStablecoin: false,
+      scenario: MARKET_SCENARIOS.normal,
+    });
+    expect(result.estimatedExitUsd).toBeLessThanOrEqual(10);
+    expect(result.estimatedExitUsd).toBeCloseTo(10);
+  });
+
+  it("computes hypothetical constant-product slippage lower than nominal value", () => {
     const exit = calculateSingleAssetExit({
       nominalUsd: 100_000,
       effectiveDepthUsd: 100_000,
@@ -52,14 +61,17 @@ describe("ExitLens liquidity & exit-value model", () => {
       marketData: preset.marketData,
     });
 
+    expect(normal.exitGrade).toBeNull();
+    expect(normal.scenarioComparison[0].nominalUsd).toBe(normal.totalNominalUsd);
+    expect(normal.holdings.find(h=>h.symbol==="USDC")?.estimatedSlippagePct).toBe(0);
     expect(normal.isSimulated).toBe(true);
     expect(normal.unpricedTokenCount).toBe(1);
     expect(normal.pricedTokenCount).toBe(5);
-    expect(normal.totalEstimatedExitUsd).toBeLessThan(normal.totalNominalUsd);
+    expect(normal.totalEstimatedExitUsd).toBeLessThan(normal.totalNominalUsd!);
 
     const [sNormal, sStressed, sCrisis] = normal.scenarioComparison;
-    expect(sNormal.estimatedExitUsd).toBeGreaterThan(sStressed.estimatedExitUsd);
-    expect(sStressed.estimatedExitUsd).toBeGreaterThan(sCrisis.estimatedExitUsd);
+    expect(sNormal.estimatedExitUsd).toBeGreaterThan(sStressed.estimatedExitUsd!);
+    expect(sStressed.estimatedExitUsd).toBeGreaterThan(sCrisis.estimatedExitUsd!);
   });
 
   it("keeps unpriced tokens explicitly separated as null instead of inventing values", () => {
@@ -101,8 +113,8 @@ describe("ExitLens liquidity & exit-value model", () => {
           volume24hUsd: 2_000_000_000,
           marketCapUsd: 45_000_000_000,
           priceChange24hPct: 0,
-          poolReserveUsd: 100_000_000,
-          liquiditySource: "geckoterminal-reserve",
+          poolReserveUsd: null,
+          liquiditySource: "none",
           sourceEndpoint: "/api/v3/simple/price",
         },
       },
@@ -111,8 +123,17 @@ describe("ExitLens liquidity & exit-value model", () => {
     expect(report.totalNominalUsd).toBeCloseTo(1000, 2);
     expect(report.pricedTokenCount).toBe(1);
     expect(report.unpricedTokenCount).toBe(1);
+    expect(report.holdings[0].estimatedExitUsd).toBeNull();
+    expect(report.totalEstimatedExitUsd).toBeNull();
+    expect(report.exitGrade).toBeNull();
     const unpriced = report.holdings.find((h) => h.riskTier === "unpriced");
     expect(unpriced?.nominalUsd).toBeNull();
     expect(unpriced?.estimatedExitUsd).toBeNull();
   });
+});
+
+it("keeps nearly complete coverage visibly partial", async () => {
+  const {formatCoverage} = await import("@/lib/utils");
+  expect(formatCoverage(99.99999,100)).toBe("<100%");
+  expect(formatCoverage(100,100)).toBe("100.000%");
 });

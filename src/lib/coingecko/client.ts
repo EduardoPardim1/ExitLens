@@ -1,3 +1,5 @@
+import { budget } from "@/lib/quote";
+import "server-only";
 import { getKnownTokenMetadata, NATIVE_SOL_MINT } from "@/lib/solana/tokens";
 
 export type CoinGeckoAuthTier = "pro" | "demo" | "public-keyless";
@@ -13,7 +15,7 @@ export interface CoinGeckoTokenMarketData {
   poolReserveUsd: number | null;
   topPoolName?: string | null;
   topPoolDex?: string | null;
-  liquiditySource: "geckoterminal-reserve" | "coingecko-volume-proxy" | "none";
+  liquiditySource: "geckoterminal-reserve" | "none";
   sourceEndpoint: string;
 }
 
@@ -46,7 +48,7 @@ export function getCoinGeckoConfig(): {
   const rawKey = process.env.COINGECKO_API_KEY?.trim() || "";
   const rawTier = process.env.COINGECKO_API_TIER?.trim().toLowerCase();
 
-  if (!rawKey) {
+  if (!rawKey || (process.env.COINGECKO_PROMO_END && Date.now() >= Date.parse(process.env.COINGECKO_PROMO_END))) {
     return {
       apiKey: null,
       tier: "public-keyless",
@@ -82,22 +84,32 @@ export function getCoinGeckoConfig(): {
   };
 }
 
+const allow = budget(24);
+let cooldown = 0;
+let day='', daily=0;
 async function fetchJsonWithTimeout<T>(
   url: string,
   headers: Record<string, string>,
   timeoutMs = 12_000
 ): Promise<{ status: number; data: T | null; error?: string }> {
+  const today=new Date().toISOString().slice(0,10);
+  if(day!==today){day=today;daily=0;}
+  if (daily>=500 || Date.now()<cooldown || !allow()) return {status:429,data:null,error:"Request limit"};
+  daily++;
+  if(tokenMarketCache.size>2000) tokenMarketCache.clear();
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
 
   try {
     const res = await fetch(url, {
       method: "GET",
+      redirect: "error",
       headers,
       signal: controller.signal,
       cache: "no-store",
     });
 
+    if (res.status===429) cooldown=Date.now()+60000;
     if (!res.ok) {
       return {
         status: res.status,
@@ -108,11 +120,11 @@ async function fetchJsonWithTimeout<T>(
 
     const data = (await res.json()) as T;
     return { status: res.status, data };
-  } catch (err) {
+  } catch {
     return {
       status: 0,
       data: null,
-      error: err instanceof Error ? err.message : "Network error",
+      error: "CoinGecko request failed",
     };
   } finally {
     clearTimeout(timer);
@@ -129,14 +141,24 @@ type SimplePriceResponse = Record<
   }
 >;
 
+const imbalanced = new Set([
+  "EmcrVz9WW3pWc6Zty1QMQ76RCjHnSdNpj54Muv6NMvNp",
+  "4Xt18Rq6EM7qHE8AeBidzkwJyRNPkjBsUrvuGuXfpcRY",
+  "2aFRSA4sLAeEW9YMxULb8VD7PErLiorJfiXfM3A1gNKN",
+  "BgnB7gHRAzYfiSZycJpRFXZ1kUazh1ExcPzsrrimKZoR",
+]);
 interface OnchainPoolIncluded {
   id?: string;
   type?: string;
   attributes?: {
     name?: string;
+    address?: string;
+    volume_usd?: {h24?:string};
     reserve_in_usd?: string | null;
   };
   relationships?: {
+    base_token?: { data?: { id?: string } };
+    quote_token?: { data?: { id?: string } };
     dex?: {
       data?: {
         id?: string;
@@ -170,7 +192,7 @@ interface OnchainMultiTokensResponse {
 }
 
 function parseNumeric(val: string | number | null | undefined): number | null {
-  if (val === null || val === undefined) return null;
+  if (val === null || val === undefined || (typeof val === "string" && !val.trim())) return null;
   const num = typeof val === "number" ? val : Number(val);
   return Number.isFinite(num) && num >= 0 ? num : null;
 }
@@ -221,6 +243,7 @@ export async function fetchCoinGeckoSolanaMarketData(
   }
 
   let rateLimited = false;
+  let expansions = 0;
   let hadError = false;
 
   // 1. Batch-fetch known CoinGecko IDs (including native SOL) via /simple/price
@@ -271,7 +294,7 @@ export async function fetchCoinGeckoSolanaMarketData(
             poolReserveUsd: null,
             topPoolName: null,
             topPoolDex: null,
-            liquiditySource: volume24h ? "coingecko-volume-proxy" : "none",
+            liquiditySource: "none",
             sourceEndpoint: "/api/v3/simple/price",
           };
           resultTokens[mint] = entry;
@@ -282,7 +305,7 @@ export async function fetchCoinGeckoSolanaMarketData(
   }
 
   // 2. When API key is configured, enrich SPL tokens via Onchain API (50/batch on Pro/Analyst, 30/batch on Demo)
-  const splMints = uncachedMints.filter((m) => m !== NATIVE_SOL_MINT).slice(0, 150);
+  const splMints = uncachedMints.slice(0, 150);
 
   if (splMints.length > 0 && config.apiKey && !rateLimited) {
     const batches = chunkArray(splMints, config.onchainBatchLimit);
@@ -321,22 +344,42 @@ export async function fetchCoinGeckoSolanaMarketData(
         const mint = attr?.address;
         if (!mint) continue;
 
-        const topPoolId = item.relationships?.top_pools?.data?.[0]?.id;
-        const topPool = topPoolId ? poolMap.get(topPoolId) : undefined;
+        const eligible = (pool?: OnchainPoolIncluded) => {
+            if (imbalanced.has(pool?.attributes?.address ?? pool?.id?.slice(7) ?? "")) return false;
+            const base = pool?.relationships?.base_token?.data?.id;
+            const quote = pool?.relationships?.quote_token?.data?.id;
+            const target = "solana_" + mint;
+            const other = base === target ? quote : quote === target ? base : undefined;
+            if (!other?.startsWith("solana_") || other === target) return false;
+            const id = getKnownTokenMetadata(other.slice(7))?.coingeckoId;
+            return (id === "solana" || id === "usd-coin" || id === "tether") &&
+              (parseNumeric(pool?.attributes?.reserve_in_usd) ?? 0) > 0;
+        };
+        let topPool = item.relationships?.top_pools?.data
+          ?.map(ref => poolMap.get(ref.id ?? "")).find(eligible);
+        if (!topPool && !rateLimited && expansions < 3 && getKnownTokenMetadata(mint)) {
+          expansions++;
+          const extra = await fetchJsonWithTimeout<{data: OnchainPoolIncluded[]}>(
+            config.baseUrl+"/onchain/networks/solana/tokens/"+encodeURIComponent(mint)+"/pools?page=1",
+            config.headers, 4000);
+          if(extra.status===429) rateLimited=true;
+          if(!extra.data) warnings.push("Additional pool lookup failed ("+extra.status+").");
+          topPool=extra.data?.data?.find(eligible);
+        }
         const topPoolName = topPool?.attributes?.name ?? null;
         const topPoolDex = topPool?.relationships?.dex?.data?.id ?? null;
 
         const existing = resultTokens[mint];
-        const priceUsd = parseNumeric(attr.price_usd) ?? existing?.priceUsd ?? null;
+        const priceUsd = existing?.priceUsd || parseNumeric(attr.price_usd);
         const volume24hUsd = parseNumeric(attr.volume_usd?.h24) ?? existing?.volume24hUsd ?? null;
-        const poolReserveUsd = parseNumeric(attr.total_reserve_in_usd);
+        const poolReserveUsd = parseNumeric(topPool?.attributes?.reserve_in_usd);
         const marketCapUsd =
-          parseNumeric(attr.market_cap_usd ?? attr.fdv_usd) ?? existing?.marketCapUsd ?? null;
+          parseNumeric(attr.market_cap_usd) ?? existing?.marketCapUsd ?? null;
 
         const entry: CoinGeckoTokenMarketData = {
           mint,
-          symbol: attr.symbol || existing?.symbol,
-          name: attr.name || existing?.name,
+          symbol: mint === NATIVE_SOL_MINT ? "SOL" : attr.symbol || existing?.symbol,
+          name: mint === NATIVE_SOL_MINT ? "Solana" : attr.name || existing?.name,
           priceUsd,
           volume24hUsd,
           marketCapUsd,
@@ -347,9 +390,7 @@ export async function fetchCoinGeckoSolanaMarketData(
           liquiditySource:
             poolReserveUsd !== null && poolReserveUsd > 0
               ? "geckoterminal-reserve"
-              : volume24hUsd !== null && volume24hUsd > 0
-                ? "coingecko-volume-proxy"
-                : "none",
+              : "none",
           sourceEndpoint: "/api/v3/onchain/networks/solana/tokens/multi",
         };
         resultTokens[mint] = entry;
@@ -388,7 +429,7 @@ export async function fetchCoinGeckoSolanaMarketData(
             poolReserveUsd: null,
             topPoolName: null,
             topPoolDex: null,
-            liquiditySource: volume24hUsd ? "coingecko-volume-proxy" : "none",
+            liquiditySource: "none",
             sourceEndpoint: "/api/v3/simple/token_price/solana",
           };
           resultTokens[mint] = entry;
@@ -422,7 +463,7 @@ export async function fetchCoinGeckoSolanaMarketData(
           poolReserveUsd: null,
           topPoolName: null,
           topPoolDex: null,
-          liquiditySource: volume24hUsd ? "coingecko-volume-proxy" : "none",
+          liquiditySource: "none",
           sourceEndpoint: "/api/v3/simple/token_price/solana",
         };
         resultTokens[mint] = entry;
@@ -433,7 +474,7 @@ export async function fetchCoinGeckoSolanaMarketData(
 
   if (!config.apiKey) {
     warnings.push(
-      "CoinGecko API key is not configured: using keyless /simple/price for core assets. Add COINGECKO_API_KEY in .env.local to unlock Onchain DEX pool reserves (total_reserve_in_usd) for long-tail SPL tokens."
+      "CoinGecko API key is not configured: using keyless /simple/price for core assets. Add COINGECKO_API_KEY in .env.local to unlock Onchain DEX pool reserves (reserve_in_usd) for long-tail SPL tokens."
     );
   }
 
@@ -454,4 +495,28 @@ export async function fetchCoinGeckoSolanaMarketData(
     tokens: resultTokens,
     warnings,
   };
+}
+
+export type Pools = {time:string; rows:{flag:boolean; base?:string; quote?:string; address:string; pair?:string; dex?:string; reserve:number|null; volume:number|null}[]};
+const poolCache = new Map<string,Pools>();
+const poolBudget = budget(6);
+export async function poolPanel(mint:string) {
+  const hit = poolCache.get(mint);
+  if(hit && Date.now()-Date.parse(hit.time)<60000) return Response.json(hit);
+  const config=getCoinGeckoConfig();
+  if(!config.apiKey) return Response.json({error:"Pool data requires CoinGecko access"},{status:503});
+  if(!poolBudget()) return Response.json({error:"Pool limit reached. Retry in one minute."},{status:429});
+  const result=await fetchJsonWithTimeout<{data:OnchainPoolIncluded[]}>(
+    config.baseUrl+"/onchain/networks/solana/tokens/"+mint+"/pools?page=1",config.headers,8000);
+  if(!Array.isArray(result.data?.data)) return Response.json({error:"Pool lookup unavailable ("+result.status+")"},{status:result.status===429?429:502});
+  const rows=result.data.data.flatMap(p=>{
+    const a=p.attributes;
+    if(!a?.address || !/^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(a.address)) return [];
+    return [{flag:imbalanced.has(a.address),base:p.relationships?.base_token?.data?.id?.slice(7),quote:p.relationships?.quote_token?.data?.id?.slice(7),address:a.address,pair:a.name,dex:p.relationships?.dex?.data?.id,
+      reserve:parseNumeric(a.reserve_in_usd),volume:parseNumeric(a.volume_usd?.h24)}];
+  }).slice(0,5);
+  const data={time:new Date().toISOString(),rows};
+  if(poolCache.size>=64) poolCache.clear();
+  poolCache.set(mint,data);
+  return Response.json(data);
 }

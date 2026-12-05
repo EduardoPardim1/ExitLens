@@ -34,13 +34,13 @@ export function ConcentrationChart({ holdings }: ConcentrationChartProps) {
   }
 
   const priced = holdings
-    .filter((h) => h.nominalUsd !== null && h.nominalUsd > 0)
+    .filter((h) => h.estimatedExitUsd !== null && h.nominalUsd !== null && h.nominalUsd > 0)
     .slice(0, 6);
 
   if (priced.length === 0) {
     return (
       <div className="flex h-[260px] items-center justify-center rounded-lg border border-dashed border-slate-800 text-xs text-slate-500">
-        No priced assets available to plot liquidity gap.
+        No modeled assets available to plot liquidity gap.
       </div>
     );
   }

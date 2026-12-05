@@ -20,15 +20,10 @@ export interface LiveWalletPreset {
 }
 
 export const LIVE_WALLET_PRESETS: LiveWalletPreset[] = [
-  {
-    id: "ecosystem-sample",
-    label: "Live Public Wallet #1",
-    address: "7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU",
-    note: "Verified 32-byte Solana public address queried live via Solana JSON-RPC & CoinGecko.",
-  },
+  { id: "samo-holder", label: "Live · SAMO & SOL", address: "JD2yM9QMWmkVWAcBW4AAF5m9xAS55yak2Yi67S5n16ho", note: "Public system account. No affiliation or signing control implied." },
   {
     id: "sol-labs-sample",
-    label: "Live Public Wallet #2",
+    label: "Live · SOL & Long Tail",
     address: "vines1vzrYbzLMRdu58ou5XTby4qAqVRLmqo36NKPTg",
     note: "Verified 32-byte Solana public address queried live via Solana JSON-RPC.",
   },

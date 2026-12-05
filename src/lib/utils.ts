@@ -52,3 +52,9 @@ export function shortenAddress(address: string, chars = 4): string {
   if (address.length <= chars * 2 + 3) return address;
   return `${address.slice(0, chars)}...${address.slice(-chars)}`;
 }
+
+export function formatCoverage(part: number | null | undefined, known: number | null) {
+  const ratio = known ? (part ?? 0) / known : null;
+  const label = formatPct(ratio, 3);
+  return ratio !== null && ratio < 1 && label === "100.000%" ? "<100%" : label;
+}

@@ -1,10 +1,52 @@
 # PROJECT_STATE.md — ExitLens
 
-**Last Updated**: 2026-12-03
-**Current Phase**: Mission 01 — Foundation, Architecture, Core Integrations & Functional Terminal
+**Last Updated**: 2026-12-05
+**Current Phase**: Mission 05 — Release Candidate 1.0
+
+## Release evidence
+
+JD2yM9QMWmkVWAcBW4AAF5m9xAS55yak2Yi67S5n16ho was system-owned, empty data, non-executable at slot 477541097. 10.000021001 SOL, 223550651 SAMO. Dec 4 indicative full SAMO output 28524.909627 USDC. One unpriced asset, Unknown Risk. See docs/report.pdf and desktop/mobile screenshots.
+
+Dec 4 CoinGecko Pro Solana wrapped SOL pools page 1, original reserve_in_usd and separate mainnet Raydium CLMM vault snapshots. Pool prefixes below identify full addresses in client.ts. Four distinct SPL mints labeled MONERO, six decimals versus nine for wSOL. USD TVL is already denominated in dollars. Large marked token balances can dominate TVL. No backing or active range verified. Preserve values and exclude these addresses from balanced depth.
+
+| Pool | Base mint prefix | Reported USD | Vault wSOL |
+|---|---|---:|---:|
+| EmcrVz | 4ZVn4s | 1960435358.2869 | 4104.764897268 |
+| 4Xt18R | CBQybB | 1765808033.1779 | 2.013684471 |
+| 2aFRSA | BfMCHv | 1152351293.7947 | 0.008235188 |
+| BgnB7g | 8rhHmv | 1927811221.5274 | 4499.851500758 |
+
+Live guard per process: three concurrent requests, 60/min overall, 16/min per last Render forwarded IP (shared fallback). Provider budgets and cooldowns remain, CoinGecko capped at 500/day in memory. Restarts reset counters. No distributed or persistent enforcement. Promotional access ends Dec 31, 2026.
+
+## Submission checklist
+
+- [x] 19 tests, types, lint, production build, live and synthetic routes, desktop/mobile, A4 selected quote.
+- [x] Review public files, history, screenshots and sample HTTP responses.
+- [ ] Verify public repository and isolated free deployment. Use render.yaml in a separate Hobby workspace, supply the server secret privately, check cold start and live routes.
+- [ ] Attach screenshots and walkthrough, verify attribution, eligibility and deadline, obtain owner approval before final submission.
+
+Earlier mission notes below are historical.
+
+## Mission 04 handoff
+
+Final checks passed with 18 Vitest tests, typecheck, lint and production build. Browser inspection preceded the coverage formatting regression fix.
+
+- Correction to Missions 02/03. Former preset #1 (7xKX…gAsU) is an initialized SPL mint, 82 bytes, nine decimals, no mint or freeze authority, slot 477480831. Metaplex account 34rrn4k94sP69H2cC7CNDK4J34vX4j17EYDpTvSGUmF2 matches the mint and names Samoyed Coin / SAMO. Previous quotes and screenshots for that address do not demonstrate a spendable wallet.
+- Only vines…KPTg remains. System Program, zero data, non-executable at slot 477480833. Every live analysis now checks getAccountInfo. Unsupported account types return 422. Signing control is unknown.
+- PositionTools reuses the quote cache, spaces four requests and stops on 429. Pool panel uses CoinGecko page 1, five rows, 60s cache, six requests/minute within the shared provider budget. ShareReport includes print CSS, local X copy and Liquidity Map ranked by nominal × modeled impact before shock.
+- scenarioComparison now describes modeled subsets. Missing prices or depth suppress overall grade. Coverage near 100% stays visibly partial.
+- Production browser, 18:55 UTC. SOL 10/25/50/100% returned 0.248741/0.621424/1.242114/2.485295 USDC independently. Five pools, three unpriced assets, one priced without depth. Copy confirmed. Demo labeled synthetic, live tools disabled. Curve.png and Map.png are browser crops. PDF pagination remains unverified.
 **Slogan**: *Your portfolio is worth what you can actually exit.*
 
 ---
+
+## Mission 03 handoff · 2026-12-04
+
+- Dashboard ExitSimulator calls GET /api/quote on demand. Server requests Jupiter /swap/v2/order without taker, verifies amounts and mints, rejects transactions. USDC is identity. SOL and wrapped balances share a mint. RPC integer strings and BigInt preserve exact slices, rounded down. USD metrics use approximate floating point and CoinGecko USDC spot. Jupiter priceImpact is signed percentage points, divided by 100 before formatting.
+- Live coverage is comparable slice nominal / known nominal. No quote aggregation. Stress subtotal covers positions with prices and eligible reserves only. Snapshots can age on screen. Shared routes, transfer restrictions, fees and active ranges remain limitations.
+- Per-process rolling limits per minute: 8 analyses, 24 CoinGecko calls, 20 Jupiter calls with 1.5s spacing. Provider 429 cooldown 60s. Quote timeout 9s and cache 30s. Extra pools page 1 for up to three registered mints lacking eligible included pools. Add distributed quotas before scaling.
+- Production mainnet preset #1 slot 477446646. At 16:48 UTC the full SOL and SAMO positions returned 4635.999032 and 290.442548 USDC independently. USDC balance 44.449402 unchanged. Eligible SOL/USDC TVL $16,861,286.98. No Jupiter blockage. Browser at 16:51 UTC: SAMO 25% returned 72.830783 USDC, impact −0.6163%, gap $0.62. 57 unpriced, incomplete reserves, aggregate grade unavailable. Simulator.png and Coverage.png show the same snapshot.
+- 16 tests, typecheck, lint, production build and browser checks passed. Prior mission findings below are historical.
 
 ## 1. Architecture Overview
 
@@ -46,15 +88,23 @@ src/
    - Avoided heavy client-side wallet-adapter bundles in Mission 01 since ExitLens is strictly read-only and never signs transactions.
    - `validateSolanaAddress` enforces exact 32-byte Ed25519 Base58 decoding and proactively detects/blocks mnemonic phrases, JSON byte arrays, and 64-byte secret keys.
    - `fetchSolanaWalletSnapshot` queries `getBalance` plus `getTokenAccountsByOwner` for **both** Legacy SPL (`TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA`) and Token-2022 (`TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb`) in parallel.
-2. **Official CoinGecko API Verification & Tiered Client**:
-   - Verified live against `pro-api.coingecko.com/api/v3` (Analyst Plan via server-side `.env.local`) and `api.coingecko.com/api/v3`:
-     - Pro / Analyst tier (`COINGECKO_API_TIER=pro`) uses `https://pro-api.coingecko.com/api/v3` with `x-cg-pro-api-key`, supporting **up to 50 token addresses per batch** on `/onchain/networks/solana/tokens/multi/{addresses}?include=top_pools` (returning real USD price, 24h DEX volume, `total_reserve_in_usd`, and primary DEX pool attribution such as `meteora` / `raydium-clmm`).
-     - Keyless fallback (`public-keyless`) uses `/api/v3/simple/price?ids=...` for mapped Solana ecosystem IDs (`solana`, `usd-coin`, `tether`, `jupiter-exchange-solana`, etc.).
-   - Implemented a 60-second server-side TTL cache and verified `.env.local` is ignored by `.gitignore`.
-3. **Mathematical Integrity & Anti-Fabrication Guardrails**:
-   - Total pool TVL (`poolReserveUsd`) is halved (`* 0.5`) to approximate quote-side AMM capacity, then scaled by scenario depth (`1.0`, `0.55`, `0.25`) before computing constant-product impact `p / (depth + p)`.
-   - Tokens without CoinGecko price matches are preserved as `Unpriced` (`null`) rather than assigned fabricated prices.
-   - Synthetic judge walkthrough datasets carry `isSimulated: true`, `SIMULATED PORTFOLIO` banners, and synthetic warning banners.
+2. **Live verification on 2026-12-04**
+   - Local Pro credentials authenticated. GET /api/v3/key returned HTTP 200 and plan Other. Analyst branding remains unverified. The analyze GET handler ran in-process through NextRequest using real mainnet RPC and Pro requests (temporary smoke test removed). /simple/price, /onchain/networks/solana/tokens/multi?include=top_pools and /simple/token_price/solana returned HTTP 200. Cache TTL is 60 seconds.
+   - Both live presets returned HTTP 200 for getBalance and both token programs. These are snapshots, not fixtures.
+
+   | Preset | Slot | Native SOL | Priced / unpriced |
+   |---|---:|---:|---:|
+   | 7xKX…AsU | 477341232 | 72.027437245 | 28 / 57 |
+   | vines…PTg | 477341250 | 0.039869364 | 5 / 3 |
+
+   - Reported pool TVL was $83,079.28 for SAMO/USDC (Orca) and $30,166.94 for SMOG/SOL (Raydium). No eligible SOL or USDC pool in the included lists. Both aggregate exits and grades were unavailable. This does not establish absence of liquidity.
+   - Git ignores .env.local. No literal key found in 46 tracked files, 28 existing static assets or sampled analysis responses. Client guarded by server-only, header authentication, redirects blocked and generic network errors. Health exposes configuration only.
+3. **Model and API contract**
+   - Prefer mapped spot prices. Use the first included top pool with positive reserve_in_usd and a verified counterasset mint (wrapped SOL, USDC or USDT). Native SOL uses wrapped SOL. Aggregate token reserves and volume are excluded from depth. The first unfiltered SOL pool was MONERO/SOL.
+   - Hypothetical balanced x*y=k at spot. For nominal P and D = pool TVL × 0.5 × scenario factor, average impact is P/(D+P). Proceeds are P × D/(D+P) × (1−shock), bounded by D without recovery floors. Depth factors are 1/0.55/0.25, shocks 0/5/15%, scaled to 10% for registered stables. These are assumptions. Concentrated ticks/bins, fees, trading restrictions and shared routes are unmodeled. No execution guarantee or lower bound.
+   - Unpriced holdings are excluded from totals and grade with a warning. Priced holdings without eligible reserves retain nominal value and have unknown risk. Aggregate exit, haircut, exposure, recovery and grade are null if any priced holding lacks depth or none are priced. Per-asset estimates remain visible.
+   - Landing and dashboard share long-tail-treasury, stressed and the same report engine. Synthetic priced subtotal $493,160.00, estimated exit $239,613.56, one unpriced holding.
+   - Mission 02 checks passed: 14 Vitest tests, typecheck, git diff --check and live handler smoke. No new production build or browser run.
 
 ---
 
@@ -75,7 +125,7 @@ src/
 
 ## 4. Pending Features & Next Missions
 
-- [x] CoinGecko Pro API (Analyst tier) configured in `.env.local` and validated against live Solana tokens
+- [ ] Confirm Analyst entitlement in the account dashboard. Prioritize additional eligible SOL/stable pools and active liquidity or read-only quotes before claiming execution accuracy. Review API request limits before public deployment.
 - [ ] Pool-Level Drilldown & Top DEX Pools list (`/onchain/networks/solana/tokens/{address}/pools`) & historical OHLCV volatility metrics
 3. **Shareable Report URLs / Exportable PDF & Social Cards**: Persistent/encoded report snapshot URLs, printable executive risk sheet, and X/Twitter thread export for the hackathon media angle.
 4. **Expanded Token Registry / Jupiter Strict Metadata Lookup**: Resolve names/symbols/logos for unlisted long-tail mints automatically when CoinGecko on-chain returns sparse metadata.

@@ -1,3 +1,6 @@
+import {guarded} from "@/lib/guard";
+import {AccountTypeError} from "@/lib/solana/rpc";
+import { USDC, budget } from "@/lib/quote";
 import { NextRequest, NextResponse } from "next/server";
 import {
   buildPortfolioExitReport,
@@ -10,13 +13,14 @@ import { fetchSolanaWalletSnapshot } from "@/lib/solana/rpc";
 import { validateSolanaAddress } from "@/lib/solana/validation";
 
 function parseScenario(raw: string | null): MarketScenarioId {
-  if (raw && raw in MARKET_SCENARIOS) {
+  if (raw && Object.hasOwn(MARKET_SCENARIOS,raw)) {
     return raw as MarketScenarioId;
   }
   return "normal";
 }
 
-export async function GET(request: NextRequest) {
+const allow = budget(8);
+async function handle(request: NextRequest) {
   const { searchParams } = request.nextUrl;
   const demoId = searchParams.get("demo")?.trim();
   const address = searchParams.get("address")?.trim() || "";
@@ -24,10 +28,10 @@ export async function GET(request: NextRequest) {
 
   // 1. Handle explicitly labeled SIMULATED demo presets
   if (demoId) {
-    const preset = SIMULATED_PORTFOLIOS[demoId];
+    const preset = Object.hasOwn(SIMULATED_PORTFOLIOS,demoId) ? SIMULATED_PORTFOLIOS[demoId] : null;
     if (!preset) {
       return NextResponse.json(
-        { error: `Unknown simulated demo preset: ${demoId}` },
+        { error: "Unknown simulated preset" },
         { status: 400 }
       );
     }
@@ -65,6 +69,7 @@ export async function GET(request: NextRequest) {
   }
 
   // 3. Query live Solana RPC + CoinGecko market/liquidity data
+  if (!allow()) return NextResponse.json({error:"Analysis limit reached. Retry in one minute."},{status:429});
   try {
     const walletSnapshot = await fetchSolanaWalletSnapshot(validation.normalized);
 
@@ -89,7 +94,7 @@ export async function GET(request: NextRequest) {
     }
 
     const mints = walletSnapshot.holdings.map((h) => h.mint);
-    const marketBatch = await fetchCoinGeckoSolanaMarketData(mints);
+    const marketBatch = await fetchCoinGeckoSolanaMarketData([USDC,...mints]);
 
     const report = buildPortfolioExitReport({
       address: walletSnapshot.address,
@@ -108,7 +113,11 @@ export async function GET(request: NextRequest) {
     return NextResponse.json(report);
   } catch (error) {
     const message =
-      error instanceof Error ? error.message : "Failed to inspect Solana wallet.";
-    return NextResponse.json({ error: message }, { status: 502 });
+      error instanceof AccountTypeError ? error.message : "Failed to inspect Solana wallet.";
+    return NextResponse.json({ error: message }, { status: error instanceof AccountTypeError ? 422 : 502 });
   }
+}
+const live = guarded(handle);
+export function GET(request:NextRequest) {
+  return request.nextUrl.searchParams.get("demo")?.trim() ? handle(request) : live(request);
 }

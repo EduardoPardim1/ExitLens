@@ -35,8 +35,8 @@ export function ScenarioChart({ data }: ScenarioChartProps) {
 
   const chartData = data.map((item) => ({
     name: item.label,
-    nominalUsd: Number(item.nominalUsd.toFixed(2)),
-    estimatedExitUsd: Number(item.estimatedExitUsd.toFixed(2)),
+    nominalUsd: item.nominalUsd,
+    estimatedExitUsd: item.estimatedExitUsd,
     recoveryRatio: item.recoveryRatio,
   }));
 

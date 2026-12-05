@@ -6,12 +6,35 @@ ExitLens is a Solana portfolio liquidity and exit-risk intelligence platform bui
 
 ---
 
-## Core Capabilities (Mission 01)
+## Judge walkthrough
+
+Choose **Live · SAMO & SOL**, select SAMO and compare sizes. Inspect the 100% point, open the pool list and print the Share Report. Switch to SOL to inspect flagged pools. **Sim · Long-Tail Treasury** runs without external API access.
+
+![Mainnet exit curve](docs/desk.png)
+
+<img src="docs/mobile.png" width="350" alt="Mobile liquidity report"/>
+
+## Architecture and methodology
+
+Next.js route handlers under `src/app/api` keep credentials server-side. `src/lib` validates accounts and builds reports. Dashboard components request quotes and pools on demand. [Solana RPC](https://solana.com/docs/rpc) supplies balances, CoinGecko and GeckoTerminal supply market data, and [Jupiter](https://developers.jup.ag/docs/swap) supplies independent conversion estimates.
+
+For position P and D = half eligible pool TVL × 1/0.55/0.25, modeled proceeds are P × D/(D+P) × (1−shock). Shocks are 0/5/15%, one tenth for registered stables. USDC requires no conversion or depth and only receives hypothetical USD depreciation. Four asymmetric pools are flagged by address and excluded from modeled depth. See PROJECT_STATE.md.
+
+Promotional CoinGecko access expires December 31, 2026. Set COINGECKO_PROMO_END to 2027-01-01T00:00:00Z for automatic keyless fallback. Pool coverage can disappear. Use Node 24 and one process. Limits and caches reset on restart and are not distributed.
+
+Use the live SOL & Long Tail preset or enter a funded system address. Mainnet getAccountInfo rejects mint, token, executable, data and absent accounts before portfolio lookup. Account ownership by the System Program does not prove signing control. The former 7xKX…gAsU example is the SAMO mint.
+
+- Exit Simulator and Exit Curve request Jupiter Swap V2 indicative orders without taker. Compare 10/25/50/100% in integer units, select a bar to inspect its timestamp and gap. USDC is a reference balance. Independent snapshots cannot be added.
+- DEX Intelligence loads up to five CoinGecko pools on demand. TVL is not active liquidity. Live tools stay disabled on synthetic presets.
+- Share Report prints through the browser and copies a short summary locally. Liquidity Map ranks modeled USD impact before shocks. Scenario charts cover only the modeled basis. Coverage uses known nominal as denominator. Missing prices or depth suppress the overall grade.
+- Per-process quotas apply. No signing, transaction execution, database or social posting.
+
+## Core Capabilities
 
 - **Read-Only Solana Wallet Inspection**: Strict 32-byte Ed25519 Base58 public address validation (`src/lib/solana/validation.ts`) that explicitly blocks private key arrays, secret keys, and mnemonic seed phrases.
 - **Live Solana RPC Integration**: Parallel `getBalance` + `getTokenAccountsByOwner` queries covering native `SOL`, Legacy SPL Token (`TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA`), and Token-2022 (`TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb`) accounts (`src/lib/solana/rpc.ts`).
-- **Server-Side CoinGecko Integration**: Enriches assets with USD spot prices, 24h volume, and Onchain DEX pool reserves (`total_reserve_in_usd`) via `/api/v3/onchain/networks/solana/tokens/multi/{addresses}` and `/api/v3/simple/price`, with a 60-second TTL cache (`src/lib/coingecko/client.ts`).
-- **Conservative Liquidity & Stress Model**: Separates confirmed on-chain balances from conservative constant-product slippage estimates across **Normal**, **Stressed (-45% depth)**, and **Crisis (-75% depth)** regimes (`src/lib/analytics/exit-model.ts`). Total pool TVL is never presented as guaranteed exit capacity.
+- **Server-Side CoinGecko Integration**: Enriches assets with USD spot prices, 24h volume, and Onchain DEX pool reserves (`reserve_in_usd` of the first eligible included pool paired with wrapped SOL, USDC or USDT) via `/api/v3/onchain/networks/solana/tokens/multi/{addresses}` and `/api/v3/simple/price`, with a 60-second TTL cache (`src/lib/coingecko/client.ts`).
+- **Hypothetical Liquidity & Stress Model**: Separates confirmed on-chain balances from hypothetical balanced constant-product slippage estimates across **Normal**, **Stressed (-45% depth)**, and **Crisis (-75% depth)** regimes (`src/lib/analytics/exit-model.ts`). Active ticks, bins, fees and routing are unknown. Unpriced assets are excluded. Missing depth for any priced asset suppresses aggregate exit and grade.
 - **Explicitly Labeled Judge Demos**: Includes synthetic demo portfolios (`SIMULATED DEMO`) for immediate walkthroughs alongside live mainnet wallet lookups.
 - **Responsive Terminal & Methodology UI**: Built with Next.js App Router, TypeScript, Tailwind CSS, Recharts, and Lucide Icons across `/`, `/dashboard`, and `/methodology`.
 

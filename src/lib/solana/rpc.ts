@@ -11,6 +11,7 @@ export interface RawTokenHolding {
   program: "native" | "spl-token" | "token-2022";
   symbol: string;
   name: string;
+  rawAmount?: string;
   amount: number;
   decimals: number;
   tokenAccountCount: number;
@@ -52,6 +53,7 @@ interface ParsedTokenAccountItem {
           tokenAmount?: {
             uiAmount?: number | null;
             uiAmountString?: string;
+            amount?: string;
             decimals?: number;
           };
         };
@@ -74,12 +76,14 @@ export function sanitizeRpcHost(rpcUrl: string): string {
   }
 }
 
+let retryAt=0;
 async function callSolanaRpc<T>(
   rpcUrl: string,
   method: string,
   params: unknown[],
   timeoutMs = 12_000
 ): Promise<T> {
+  if(Date.now()<retryAt) throw new Error('Solana cooldown');
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
 
@@ -99,6 +103,7 @@ async function callSolanaRpc<T>(
       cache: "no-store",
     });
 
+    if (response.status===429) retryAt=Date.now()+60000;
     if (!response.ok) {
       throw new Error(`Solana RPC HTTP ${response.status} (${response.statusText})`);
     }
@@ -130,10 +135,10 @@ function accumulateTokenAccounts(
     const tokenAmount = info?.tokenAmount;
     if (!mint || !tokenAmount) continue;
 
-    const amount =
-      typeof tokenAmount.uiAmount === "number"
-        ? tokenAmount.uiAmount
-        : Number(tokenAmount.uiAmountString ?? 0);
+    const rawAmount = tokenAmount.amount;
+    if (!rawAmount || !/^\d+$/.test(rawAmount) || tokenAmount.decimals === undefined)
+      throw new Error("Missing RPC token units");
+    const amount = Number(rawAmount) / 10 ** tokenAmount.decimals;
 
     if (!Number.isFinite(amount) || amount <= 0) continue;
 
@@ -142,7 +147,9 @@ function accumulateTokenAccounts(
     const existing = byMint.get(mint);
 
     if (existing) {
-      existing.amount += amount;
+      if (existing.decimals !== tokenAmount.decimals) throw new Error("Inconsistent decimals");
+      existing.rawAmount = (BigInt(existing.rawAmount!) + BigInt(rawAmount)).toString();
+      existing.amount = Number(existing.rawAmount) / 10 ** existing.decimals;
       existing.tokenAccountCount += 1;
     } else {
       byMint.set(mint, {
@@ -150,7 +157,7 @@ function accumulateTokenAccounts(
         program,
         symbol: known?.symbol ?? `${mint.slice(0, 4)}...${mint.slice(-3)}`,
         name: known?.name ?? "Unverified SPL Token",
-        amount,
+        amount, rawAmount,
         decimals: tokenAmount.decimals ?? 0,
         tokenAccountCount: 1,
       });
@@ -163,6 +170,20 @@ function accumulateTokenAccounts(
 /**
  * Fetches live native SOL and SPL/Token-2022 balances for a validated Solana public address.
  */
+export class AccountTypeError extends Error {}
+type Account = {owner:string; executable:boolean; space:number; data:{parsed?:{type:string}}};
+export function accountKind(a: Account | null) {
+  if (!a) return "Uninitialized address";
+  if (a.executable) return "Executable program";
+  if ([SPL_TOKEN_PROGRAM_ID,TOKEN_2022_PROGRAM_ID].includes(a.owner)) {
+    if(a.data.parsed?.type==="mint") return "Token mint";
+    if(a.data.parsed?.type==="account") return "Token account";
+    return "Token program data";
+  }
+  return a.owner==="11111111111111111111111111111111" && a.space===0 && a.executable===false
+    ? "System account" : "Program-owned or data account";
+}
+
 export async function fetchSolanaWalletSnapshot(address: string): Promise<SolanaWalletSnapshot> {
   const validation = validateSolanaAddress(address);
   if (!validation.valid) {
@@ -171,6 +192,9 @@ export async function fetchSolanaWalletSnapshot(address: string): Promise<Solana
 
   const normalizedAddress = validation.normalized;
   const rpcUrl = process.env.SOLANA_RPC_URL?.trim() || DEFAULT_SOLANA_RPC_URL;
+  const info = await callSolanaRpc<{value:Account|null}>(rpcUrl,"getAccountInfo",[normalizedAddress,{encoding:"jsonParsed",commitment:"confirmed"}]);
+  const kind = accountKind(info.value);
+  if (kind !== "System account") throw new AccountTypeError(kind+" · enter a funded system wallet address.");
   const rpcHost = sanitizeRpcHost(rpcUrl);
   const warnings: string[] = [];
 
@@ -199,6 +223,7 @@ export async function fetchSolanaWalletSnapshot(address: string): Promise<Solana
     );
   }
 
+  if (!Number.isSafeInteger(balanceRes.value.value)) throw new Error("Unsafe RPC lamport balance");
   const solBalance = balanceRes.value.value / LAMPORTS_PER_SOL;
   const slot = balanceRes.value.context?.slot ?? null;
 
@@ -210,7 +235,7 @@ export async function fetchSolanaWalletSnapshot(address: string): Promise<Solana
       program: "native",
       symbol: "SOL",
       name: "Solana",
-      amount: solBalance,
+      amount: solBalance, rawAmount: String(balanceRes.value.value),
       decimals: 9,
       tokenAccountCount: 1,
     });
@@ -229,7 +254,7 @@ export async function fetchSolanaWalletSnapshot(address: string): Promise<Solana
   } else {
     warnings.push(
       `SPL Token query partial failure: ${
-        splRes.reason instanceof Error ? splRes.reason.message : "RPC error"
+        "RPC unavailable"
       }`
     );
   }
@@ -244,7 +269,7 @@ export async function fetchSolanaWalletSnapshot(address: string): Promise<Solana
   } else {
     warnings.push(
       `Token-2022 query partial failure: ${
-        token2022Res.reason instanceof Error ? token2022Res.reason.message : "RPC error"
+        "RPC unavailable"
       }`
     );
   }

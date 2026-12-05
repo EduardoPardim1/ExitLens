@@ -1,3 +1,6 @@
+import { buildPortfolioExitReport } from "@/lib/analytics/exit-model";
+import { SIMULATED_PORTFOLIOS } from "@/lib/demo/portfolios";
+import { formatPct, formatUsd } from "@/lib/utils";
 import Link from "next/link";
 import {
   ArrowRight,
@@ -17,6 +20,17 @@ import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 
 export default function HomePage() {
+  const preset = SIMULATED_PORTFOLIOS["long-tail-treasury"];
+  const preview = buildPortfolioExitReport({
+    ...preset, rawHoldings: preset.holdings, scenarioId: "stressed",
+    isSimulated: true, coingeckoTier: "simulated", coingeckoKeyConfigured: false,
+    fetchedAt: "", rpcHost: "", slot: null,
+  });
+  const aero = preview.holdings.find(h => h.symbol === "AEROX")!;
+  const drift = preview.holdings.find(h => h.symbol === "DRIFTNET")!;
+  const deep = preview.holdings.filter(h => ["SOL", "USDC", "JUP"].includes(h.symbol));
+  const recovery = deep.reduce((n,h) => n + h.estimatedExitUsd!, 0) /
+    deep.reduce((n,h) => n + h.nominalUsd!, 0);
   return (
     <div className="min-h-screen flex flex-col bg-[#080B11] text-slate-100">
       <SiteHeader />
@@ -69,7 +83,7 @@ export default function HomePage() {
                     <div className="flex items-center justify-between gap-2">
                       <div>
                         <p className="text-[11px] font-mono uppercase tracking-wider text-slate-400">
-                          Exit Gap Illustration
+                          Stressed · Priced assets only
                         </p>
                         <CardTitle className="text-base mt-1">
                           Long-Tail DAO Treasury
@@ -82,13 +96,13 @@ export default function HomePage() {
                     </div>
                   </CardHeader>
                   <CardContent className="p-5 space-y-5">
-                    <div className="grid grid-cols-2 gap-3">
+                    <div className="grid grid-cols-1 min-[420px]:grid-cols-2 gap-3">
                       <div className="rounded-lg border border-slate-800/80 bg-[#080B11] p-3.5">
                         <p className="text-[11px] font-mono uppercase text-slate-500">
                           Nominal Value
                         </p>
-                        <p className="mt-1 text-xl font-mono font-semibold tabular-nums text-slate-100">
-                          $483,360
+                        <p className="mt-1 text-sm sm:text-lg font-mono font-semibold tabular-nums text-slate-100">
+                          {formatUsd(preview.totalNominalUsd)}
                         </p>
                         <p className="mt-0.5 text-[11px] text-slate-500">
                           Spot price × balance
@@ -96,13 +110,13 @@ export default function HomePage() {
                       </div>
                       <div className="rounded-lg border border-emerald-500/25 bg-emerald-500/5 p-3.5">
                         <p className="text-[11px] font-mono uppercase text-emerald-400/90">
-                          Stressed Exit
+                          Est. Stressed Exit
                         </p>
-                        <p className="mt-1 text-xl font-mono font-semibold tabular-nums text-emerald-400">
-                          $271,480
+                        <p className="mt-1 text-sm sm:text-lg font-mono font-semibold tabular-nums text-emerald-400">
+                          {formatUsd(preview.totalEstimatedExitUsd)}
                         </p>
                         <p className="mt-0.5 text-[11px] text-rose-300 font-mono">
-                          -43.8% liquidity haircut
+                          -{formatPct(1 - preview.overallRecoveryRatio!)} liquidity haircut
                         </p>
                       </div>
                     </div>
@@ -110,26 +124,26 @@ export default function HomePage() {
                     <div className="space-y-2.5">
                       <div className="flex items-center justify-between text-xs">
                         <span className="text-slate-400">
-                          AEROX <span className="text-slate-600 font-mono">(Pool $195K)</span>
+                          AEROX <span className="text-slate-600 font-mono">(Pool {formatUsd(aero.poolReserveUsd, true)})</span>
                         </span>
                         <span className="font-mono text-rose-400 tabular-nums">
-                          -79% exit impact
+                          -{formatPct(1 - aero.recoveryRatio!)} est. haircut
                         </span>
                       </div>
                       <div className="h-2 w-full overflow-hidden rounded-full bg-slate-800">
-                        <div className="h-full w-[21%] rounded-full bg-rose-500" />
+                        <div style={{ width: formatPct(aero.recoveryRatio) }} className="h-full rounded-full bg-rose-500" />
                       </div>
 
                       <div className="flex items-center justify-between text-xs pt-1">
                         <span className="text-slate-400">
-                          DRIFTNET <span className="text-slate-600 font-mono">(Pool $118K)</span>
+                          DRIFTNET <span className="text-slate-600 font-mono">(Pool {formatUsd(drift.poolReserveUsd, true)})</span>
                         </span>
                         <span className="font-mono text-rose-400 tabular-nums">
-                          -76% exit impact
+                          -{formatPct(1 - drift.recoveryRatio!)} est. haircut
                         </span>
                       </div>
                       <div className="h-2 w-full overflow-hidden rounded-full bg-slate-800">
-                        <div className="h-full w-[24%] rounded-full bg-amber-500" />
+                        <div style={{ width: formatPct(drift.recoveryRatio) }} className="h-full rounded-full bg-amber-500" />
                       </div>
 
                       <div className="flex items-center justify-between text-xs pt-1">
@@ -138,16 +152,16 @@ export default function HomePage() {
                           <span className="text-slate-600 font-mono">(Deep pools)</span>
                         </span>
                         <span className="font-mono text-emerald-400 tabular-nums">
-                          ~96% recoverable
+                          {formatPct(recovery)} est. recovery
                         </span>
                       </div>
                       <div className="h-2 w-full overflow-hidden rounded-full bg-slate-800">
-                        <div className="h-full w-[96%] rounded-full bg-emerald-500" />
+                        <div style={{ width: formatPct(recovery) }} className="h-full rounded-full bg-emerald-500" />
                       </div>
                     </div>
 
                     <Link
-                      href="/dashboard?demo=long-tail-treasury"
+                      href="/dashboard?demo=long-tail-treasury&scenario=stressed"
                       className="flex w-full items-center justify-center gap-2 rounded-lg border border-slate-700/80 bg-[#131A26] py-2.5 text-xs font-semibold text-slate-100 hover:bg-slate-800 transition-colors"
                     >
                       <span>Open Interactive Simulation in Terminal</span>
@@ -171,7 +185,7 @@ export default function HomePage() {
             </h2>
             <p className="mt-2 text-sm text-slate-400 leading-relaxed">
               Every metric separates confirmed on-chain balances from CoinGecko market quotes and
-              conservative model estimates.
+              hypothetical model estimates.
             </p>
           </div>
 
@@ -199,7 +213,7 @@ export default function HomePage() {
               </CardHeader>
               <CardContent className="text-xs text-slate-400 leading-relaxed">
                 Server-side CoinGecko integration enriches assets with spot USD price, 24h volume,
-                and on-chain DEX reserve TVL (<span className="font-mono text-slate-300">total_reserve_in_usd</span>)
+                and on-chain DEX reserve TVL (<span className="font-mono text-slate-300">reserve_in_usd</span>)
                 with 60s caching.
               </CardContent>
             </Card>
@@ -212,7 +226,7 @@ export default function HomePage() {
                 <CardTitle className="text-base">3. Adverse Regime Stress</CardTitle>
               </CardHeader>
               <CardContent className="text-xs text-slate-400 leading-relaxed">
-                Applies constant-product AMM slippage to conservative quote-side depth across
+                Applies constant-product AMM slippage to hypothetical quote-side depth across
                 Normal, Stressed (-45% depth), and Crisis (-75% depth) market scenarios.
               </CardContent>
             </Card>

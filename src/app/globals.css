@@ -38,3 +38,18 @@ body {
     linear-gradient(to bottom, rgba(30, 41, 59, 0.28) 1px, transparent 1px);
   background-size: 48px 48px;
 }
+
+@media print {
+  body:has(#executive) *:not(:has(#executive)):not(#executive):not(#executive *) { display:none !important; }
+  body:has(#executive), body *:has(#executive) { display:block !important; margin:0 !important; padding:0 !important; min-height:0 !important; background:white !important; }
+  #executive { background:white; margin:0; print-color-adjust:exact; }
+  #executive, #executive * { color:#10151f; }
+  #executive > * { break-inside:avoid; }
+}
+@page { size:A4; margin:14mm; }
+@media print {
+  #executive { padding:5mm; border-top:4px solid #047857; overflow-wrap:anywhere; font-size:10pt; }
+  #executive h2, #executive h3 { color:#065f46; break-after:avoid; }
+  #executive .text-xs { font-size:9pt; }
+}
+@media print { html:has(#executive) { background:white !important; color-scheme:light; } }

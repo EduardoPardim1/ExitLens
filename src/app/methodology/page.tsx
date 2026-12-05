@@ -81,7 +81,7 @@ export default function MethodologyPage() {
                     /onchain/networks/solana/tokens/multi/&#123;addresses&#125;
                   </span>
                   : GeckoTerminal-powered pool reserve liquidity (
-                  <span className="font-mono">total_reserve_in_usd</span>) when{" "}
+                  <span className="font-mono">reserve_in_usd</span>) when{" "}
                   <span className="font-mono">COINGECKO_API_KEY</span> is configured.
                 </li>
               </ul>
@@ -93,24 +93,35 @@ export default function MethodologyPage() {
           <CardHeader>
             <div className="flex items-center justify-between">
               <CardTitle className="text-base">
-                3. Conservative Exit Value & Slippage Equation
+                3. Hypothetical Exit Value & Slippage Equation
               </CardTitle>
               <Badge variant="amber">Model Estimate</Badge>
             </div>
           </CardHeader>
           <CardContent className="space-y-4 text-xs text-slate-300 leading-relaxed">
             <p>
+              Exit Simulator requests a single Jupiter V2 order without a taker.
+              Fractions round down to integer units. SOL uses the wrapped mint and USDC
+              stays unchanged in units with zero swap impact. Stress applies only hypothetical USD depreciation (0/0.5/1.5%). Four MONERO/SOL pools with observed asymmetric vaults are excluded from modeled depth. Quote USD uses CoinGecko USDC spot. Gap is nominal minus
+              indicative USD and can be negative. Impact is Jupiter’s signed estimate.
+              Coverage divides comparable selected nominal by all priced nominal.
+              Quotes expire quickly, exclude wallet-specific constraints and are never summed.
+              Shared routes can consume the same liquidity. Stress scenarios below are independent.
+              Pool discovery checks one extra page for up to three registered assets.
               Total pool TVL is <strong className="text-slate-100">never</strong> treated as
-              guaranteed exit value. In a balanced 50/50 AMM pool, only half of reported pool TVL
-              represents quote-side exit capacity, and liquidity providers withdraw depth during
-              drawdowns.
+              guaranteed exit value. We model the first listed pool with positive reserves paired with SOL, USDC or USDT by mint as a balanced constant-product AMM
+              at spot, using wrapped SOL for SOL. Concentrated pools allocate liquidity across
+              ticks or bins. TVL cannot reveal active depth or gaps, so outcomes can be higher,
+              lower or impossible. Fees, routing and shared liquidity are excluded.
+              Volume alone cannot support an estimate. Totals exclude unpriced assets.
+              Registered stablecoins receive 10% of the scenario shock by assumption.
             </p>
             <div className="rounded-lg border border-slate-800 bg-[#080B11] p-4 font-mono text-xs space-y-1.5 text-slate-200">
               <div>effectiveDepth = (poolReserveUsd * 0.50) * scenario.liquidityDepthFactor</div>
-              <div>estimatedSlippage = min(0.98, positionUsd / (effectiveDepth + positionUsd))</div>
+              <div>estimatedSlippage = positionUsd / (effectiveDepth + positionUsd)</div>
               <div>
                 estimatedExitUsd = positionUsd * (1 - estimatedSlippage) * (1 -
-                scenario.marketShockHaircut)
+                effectiveShock)
               </div>
             </div>
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-1">

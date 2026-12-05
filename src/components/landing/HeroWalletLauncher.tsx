@@ -39,7 +39,7 @@ export function HeroWalletLauncher() {
                 if (error) setError(null);
                 if (securityWarning) setSecurityWarning(null);
               }}
-              placeholder="Paste public Solana wallet address (e.g. 7xKX...gAsU)"
+              placeholder="Paste public Solana wallet address (e.g. vines...KPTg)"
               aria-label="Solana public wallet address"
               className="h-11 bg-[#0D131E] border-slate-700/80 text-sm pr-3"
               autoComplete="off"

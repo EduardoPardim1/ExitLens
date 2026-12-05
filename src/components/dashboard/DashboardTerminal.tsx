@@ -1,4 +1,6 @@
 "use client";
+import {formatCoverage} from "@/lib/utils";
+import {ExitSimulator} from "./ExitSimulator";
 
 import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
@@ -51,7 +53,7 @@ export function DashboardTerminal() {
   const urlDemo = searchParams.get("demo") ?? "";
   const urlScenarioRaw = searchParams.get("scenario");
   const initialScenario: MarketScenarioId =
-    urlScenarioRaw && urlScenarioRaw in MARKET_SCENARIOS
+    urlScenarioRaw && Object.hasOwn(MARKET_SCENARIOS,urlScenarioRaw)
       ? (urlScenarioRaw as MarketScenarioId)
       : "stressed";
 
@@ -182,11 +184,12 @@ export function DashboardTerminal() {
       : `[LIVE ON-CHAIN: ${report.address}]`;
     return [
       `ExitLens Liquidity Report ${tag}`,
+      ...report.warnings,
       `Scenario: ${report.scenario.label}`,
-      `Nominal Value: ${formatUsd(report.totalNominalUsd)}`,
+      `Priced Subtotal: ${formatUsd(report.totalNominalUsd)}`,
       `Estimated Exit Value: ${formatUsd(report.totalEstimatedExitUsd)} (${formatPct(report.overallRecoveryRatio)} recovery)`,
       `Estimated Liquidity Haircut: -${formatUsd(report.totalHaircutUsd)}`,
-      `Exit Grade: ${report.exitGrade} (${report.riskLevel} Risk) | Top-1 Concentration: ${report.top1SharePct.toFixed(1)}% | Illiquid Exposure: ${report.illiquidExposurePct.toFixed(1)}%`,
+      `Exit Grade: ${report.exitGrade ?? "—"} (${report.riskLevel ?? "Unknown"} Risk) | Top-1 Concentration: ${report.top1SharePct?.toFixed(1) ?? "—"}% | Illiquid Exposure: ${report.illiquidExposurePct?.toFixed(1) ?? "—"}%`,
       `Sources: Solana RPC (${report.rpcHost}) + CoinGecko (${report.coingeckoTier}) at ${report.fetchedAt}`,
     ].join("\n");
   }, [report]);
@@ -202,7 +205,9 @@ export function DashboardTerminal() {
     }
   };
 
+  const partial = report?.scenarioComparison.find(x=>x.id===report.scenario.id);
   const gradeStyle = (grade: PortfolioExitReport["exitGrade"]) => {
+    if (!grade) return "text-slate-400 border-slate-700";
     if (grade === "A" || grade === "B") return "text-emerald-400 border-emerald-500/40 bg-emerald-500/10";
     if (grade === "C") return "text-amber-300 border-amber-500/40 bg-amber-500/10";
     return "text-rose-400 border-rose-500/40 bg-rose-500/10";
@@ -506,13 +511,13 @@ export function DashboardTerminal() {
             </Card>
           ) : (
             <>
-              {/* 4 KPI Summary Cards */}
+              <ExitSimulator key={report.address+report.fetchedAt} report={report} />
               <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
                 <Card>
                   <CardHeader className="pb-1">
                     <div className="flex items-center justify-between">
                       <CardDescription className="uppercase font-mono text-[11px] tracking-wider">
-                        Nominal Value
+                        Priced Subtotal
                       </CardDescription>
                       <Badge variant="neutral">Spot × Balance</Badge>
                     </div>
@@ -534,42 +539,42 @@ export function DashboardTerminal() {
                   <CardHeader className="pb-1">
                     <div className="flex items-center justify-between">
                       <CardDescription className="uppercase font-mono text-[11px] tracking-wider">
-                        Est. Exit Value
+                        Modeled Subtotal
                       </CardDescription>
                       <Badge variant="emerald">Model Estimate</Badge>
                     </div>
                     <CardTitle className="text-2xl sm:text-3xl font-mono tabular-nums text-emerald-400 pt-1">
-                      {formatUsd(report.totalEstimatedExitUsd)}
+                      {formatUsd(partial?.estimatedExitUsd)}
                     </CardTitle>
                   </CardHeader>
                   <CardContent>
                     <p className="text-xs text-slate-400">
                       <span className="text-emerald-300 font-mono">
-                        {formatPct(report.overallRecoveryRatio)}
+                        {formatPct(partial?.recoveryRatio)}
                       </span>{" "}
-                      recoverable in {report.scenario.shortLabel} regime
+                      modeled recovery in {report.scenario.shortLabel} regime
                     </p>
                   </CardContent>
                 </Card>
 
-                <Card className={report.totalHaircutUsd > 0 ? "border-rose-500/25" : undefined}>
+                <Card className={(partial?.haircutUsd ?? 0) > 0 ? "border-rose-500/25" : undefined}>
                   <CardHeader className="pb-1">
                     <div className="flex items-center justify-between">
                       <CardDescription className="uppercase font-mono text-[11px] tracking-wider">
-                        Exit Liquidity Gap
+                        Subset Gap
                       </CardDescription>
-                      <Badge variant={report.overallRecoveryRatio < 0.75 ? "rose" : "amber"}>
+                      <Badge variant={(partial?.recoveryRatio ?? 1) < 0.75 ? "rose" : "amber"}>
                         Est. Haircut
                       </Badge>
                     </div>
                     <CardTitle className="text-2xl sm:text-3xl font-mono tabular-nums text-rose-400 pt-1">
-                      -{formatUsd(report.totalHaircutUsd)}
+                      -{formatUsd(partial?.haircutUsd)}
                     </CardTitle>
                   </CardHeader>
                   <CardContent>
                     <p className="text-xs text-slate-400">
                       <span className="text-rose-300 font-mono">
-                        {formatPct(1 - report.overallRecoveryRatio)}
+                        {formatPct(partial?.recoveryRatio == null ? null : 1 - partial?.recoveryRatio)}
                       </span>{" "}
                       slippage & depth-stress discount
                     </p>
@@ -588,17 +593,17 @@ export function DashboardTerminal() {
                           gradeStyle(report.exitGrade)
                         )}
                       >
-                        Grade {report.exitGrade}
+                        Grade {report.exitGrade ?? "—"}
                       </span>
                     </div>
                     <CardTitle className="text-2xl sm:text-3xl font-semibold text-slate-100 pt-1">
-                      {report.riskLevel} Risk
+                      {report.riskLevel ?? "Unknown"} Risk
                     </CardTitle>
                   </CardHeader>
                   <CardContent>
                     <p className="text-xs text-slate-400 font-mono tabular-nums">
-                      Top-1: {report.top1SharePct.toFixed(1)}% · Illiquid:{" "}
-                      {report.illiquidExposurePct.toFixed(1)}%
+                      Top-1: {report.top1SharePct?.toFixed(1) ?? "—"}% · Illiquid:{" "}
+                      {report.illiquidExposurePct?.toFixed(1) ?? "—"}%
                     </p>
                   </CardContent>
                 </Card>
@@ -610,7 +615,7 @@ export function DashboardTerminal() {
                   <CardHeader>
                     <div className="flex items-center justify-between gap-2">
                       <div>
-                        <CardTitle>Nominal vs. Estimated Exit Across Regimes</CardTitle>
+                        <CardTitle>Modeled subset · {formatCoverage(partial?.nominalUsd,report.totalNominalUsd)} of known nominal</CardTitle>
                         <CardDescription>
                           Compares paper value against estimated liquidation value under Normal,
                           Stressed (-45% depth), and Crisis (-75% depth) conditions.
@@ -620,7 +625,7 @@ export function DashboardTerminal() {
                     </div>
                   </CardHeader>
                   <CardContent>
-                    <ScenarioChart data={report.scenarioComparison} />
+                    {partial?.estimatedExitUsd === null ? "Insufficient reserve or price data" : <ScenarioChart data={report.scenarioComparison} />}
                   </CardContent>
                 </Card>
 
@@ -628,14 +633,14 @@ export function DashboardTerminal() {
                   <CardHeader>
                     <div className="flex items-center justify-between gap-2">
                       <div>
-                        <CardTitle>Asset Exit Value vs. Liquidity Haircut</CardTitle>
+                        <CardTitle>Modeled Asset Exit vs. Liquidity Haircut</CardTitle>
                         <CardDescription>
                           Green/Amber/Red bar shows estimated exitable USD; shaded red tail shows
                           estimated slippage & shock lost on immediate exit.
                         </CardDescription>
                       </div>
                       <Badge variant="neutral">
-                        HHI {report.concentrationScore}/100
+                        HHI {report.concentrationScore ?? "—"}/100
                       </Badge>
                     </div>
                   </CardHeader>
@@ -729,14 +734,14 @@ export function DashboardTerminal() {
                                   <div>{formatUsd(h.poolReserveUsd, true)}</div>
                                   <div className="text-[10px] text-slate-500">
                                     {h.topPoolDex
-                                      ? `TVL · ${h.topPoolDex}`
+                                      ? `TVL · ${h.topPoolDex} · ${h.topPoolName ?? "—"}`
                                       : "Pool TVL"}
                                   </div>
                                 </div>
                               ) : h.volume24hUsd !== null ? (
                                 <div>
                                   <div>{formatUsd(h.volume24hUsd, true)}</div>
-                                  <div className="text-[10px] text-slate-500">24h Vol Proxy</div>
+                                  <div className="text-[10px] text-slate-500">24h volume only</div>
                                 </div>
                               ) : (
                                 <span className="text-slate-500">No depth data</span>
@@ -776,7 +781,7 @@ export function DashboardTerminal() {
                               ) : h.riskTier === "illiquid" ? (
                                 <Badge variant="rose">Illiquid</Badge>
                               ) : (
-                                <Badge variant="neutral">Unpriced</Badge>
+                                <Badge variant="neutral">{h.riskTier === "unknown" ? "No depth" : "Unpriced"}</Badge>
                               )}
                             </td>
                           </tr>
