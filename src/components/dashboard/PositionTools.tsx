@@ -62,7 +62,7 @@ export function PositionTools({h,spot,busy,lock,select}:{h:HoldingExitAnalysis;s
    {typeof pools==="string"?pools:pools&&<div className="space-y-2 text-xs">
      {pools.time} · {pools.rows.length} pools
      {pools.rows.map(p=><div key={p.address} className="rounded-lg bg-slate-900 p-3">
-       {p.flag&&<p className="mb-2 text-amber-300">Reserve anomaly · highly asymmetric vaults observed Dec 4. Excluded from stress depth. Symbol does not establish XMR backing.</p>}
+       {p.flag ? <p className="mb-2 text-amber-300">Reserve anomaly · highly asymmetric vaults observed Dec 4. Excluded from stress depth. Symbol does not establish XMR backing.</p> : (p.reserve ?? 0) >= 1e9 && <p className="mb-2 text-amber-300">Large reported TVL (≥ $1B) · verify token mints and vault balances. Size alone does not establish an anomaly or backing.</p>}
        <strong>{p.dex??"—"} · {p.pair??"—"}</strong> · Reported TVL {formatUsd(p.reserve)} · 24h volume {formatUsd(p.volume)}
        <details className="my-2 break-all"><summary>Token mints</summary>Base {p.base??"—"}<br/>Quote {p.quote??"—"}</details>
        <a className="block break-all text-emerald-400" target="_blank" rel="noreferrer" href={"https://www.geckoterminal.com/solana/pools/"+p.address}>{p.address} ↗</a>

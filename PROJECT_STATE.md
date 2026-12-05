@@ -22,7 +22,8 @@ Live guard per process: three concurrent requests, 60/min overall, 16/min per la
 
 - [x] 19 tests, types, lint, production build, live and synthetic routes, desktop/mobile, A4 selected quote.
 - [x] Review public files, history, screenshots and sample HTTP responses.
-- [ ] Verify public repository and isolated free deployment. Use render.yaml in a separate Hobby workspace, supply the server secret privately, check cold start and live routes.
+- [x] Public https://github.com/EduardoPardim1/ExitLens and https://exitlens-o66c.onrender.com on a dedicated Hobby workspace, Node 24 Free, no card. Dec 5 public API slot 477739677, two priced and one unpriced, full SAMO indicative output 28611.610633 USDC. Five SOL pools included three previously verified anomalies and a new billion-dollar pool. A separate size warning does not imply verified imbalance. Eight HTTP checks passed without key matches.
+- [ ] Recheck after idle sleep before judging. Startup can take about a minute.
 - [ ] Attach screenshots and walkthrough, verify attribution, eligibility and deadline, obtain owner approval before final submission.
 
 Earlier mission notes below are historical.

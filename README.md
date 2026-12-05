@@ -1,5 +1,9 @@
 # ExitLens
 
+[Open ExitLens](https://exitlens-o66c.onrender.com/) · [Synthetic demo](https://exitlens-o66c.onrender.com/dashboard?demo=long-tail-treasury) · [Sample A4 report](docs/report.pdf)
+
+Render Free sleeps after inactivity. Allow a minute for the first request.
+
 > **Your portfolio is worth what you can actually exit.**
 
 ExitLens is a Solana portfolio liquidity and exit-risk intelligence platform built for the **Long Tail Hackathon** (CoinGecko & Superteam, December 2026). It measures the gap between nominal paper valuation (`spot price × balance`) and estimated exitable value across real Solana holdings, CoinGecko market & DEX liquidity data, concentration metrics, and adverse market stress scenarios.
