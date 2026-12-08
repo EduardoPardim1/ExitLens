@@ -1,7 +1,14 @@
 # PROJECT_STATE.md — ExitLens
 
-**Last Updated**: 2026-12-05
-**Current Phase**: Mission 05 — Release Candidate 1.0
+**Last Updated**: 2026-12-08
+**Current Phase**: Mission 05+ — Final Pre-Submission Polish & Documentation
+
+## Final Pre-Submission Update (2026-12-08)
+
+- **Jupiter `priceImpact` verification**: Verified raw `GET https://api.jup.ag/swap/v2/order` output for `223,550,651 SAMO` (`priceImpact` is returned as signed percentage points `-44.9013`, `priceImpactPct` as decimal ratio `"-0.449013"`). Confirmed `src/app/api/quote/route.ts` (`d.priceImpact / 100`) and `formatPct(quote?.impact, 4)` (`value * 100 + "%"`) are mathematically exact (e.g., `-45.2663%`). The `-0.4527%` figure in an earlier summary was a manual unit-reading typo of the already-normalized JSON ratio `-0.452663`, not a code bug.
+- **Official CoinGecko & GeckoTerminal attribution**: Downloaded unmodified dark-background SVG lockups from CoinGecko Brand Kit (`public/brand/coingecko-api-dark.svg`, `public/brand/geckoterminal-dark.svg`) and rendered them via `DataAttribution` in `SiteFooter`, `DashboardTerminal`, and `PositionTools` with links and required attribution labels.
+- **Final README & Muse screenshots**: Updated `README.md` from Muse's final submission pack, added all 4 screenshots under `docs/screenshots/` (`live-simulator.jpg`, `exit-curve-pools.jpg`, `simulated-treasury.jpg`, `methodology.jpg`), preserved all technical caveats (`Unknown Risk`, unpriced assets, excluded pools, rate limits, `COINGECKO_PROMO_END`, Render cold start), and verified `How CoinGecko API is used`, `How Solana is used`, `How Jupiter is used`, `Methodology`, `What was built from 1 December 2026`, `Getting started`, and `API limits and operational notes`.
+- **License status**: No `LICENSE` file exists in the repository; none was added pending explicit owner authorization.
 
 ## Release evidence
 
@@ -24,7 +31,9 @@ Live guard per process: three concurrent requests, 60/min overall, 16/min per la
 - [x] Review public files, history, screenshots and sample HTTP responses.
 - [x] Public https://github.com/EduardoPardim1/ExitLens and https://exitlens-o66c.onrender.com on a dedicated Hobby workspace, Node 24 Free, no card. Dec 5 public API slot 477739677, two priced and one unpriced, full SAMO indicative output 28611.610633 USDC. Five SOL pools included three previously verified anomalies and a new billion-dollar pool. A separate size warning does not imply verified imbalance. Eight HTTP checks passed without key matches.
 - [ ] Recheck after idle sleep before judging. Startup can take about a minute.
-- [ ] Attach screenshots and walkthrough, verify attribution, eligibility and deadline, obtain owner approval before final submission.
+- [x] Attach screenshots and updated README from Muse final submission pack (`docs/screenshots/*.jpg`, `README.md`)
+- [ ] Owner decision on adding an open-source `LICENSE` file (currently absent -> HTTP 404 on GitHub)
+- [ ] Warm up Render Free deployment (~1 min), publish Muse final video (`video/ExitLens-Demo-3min-v3-final.mp4`) as Unlisted on YouTube, verify deadline on Superteam listing, and submit manually by owner
 
 Earlier mission notes below are historical.
 

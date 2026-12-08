@@ -1,5 +1,6 @@
 "use client";
 import {useState,useEffect,useRef} from "react";
+import { DataAttribution } from "@/components/brand/DataAttribution";
 import type {Pools} from "@/lib/coingecko/client";
 import type {HoldingExitAnalysis} from "@/lib/analytics/exit-model";
 import {units,USDC,type Quote} from "@/lib/quote";
@@ -59,6 +60,7 @@ export function PositionTools({h,spot,busy,lock,select}:{h:HoldingExitAnalysis;s
      </button>)}
    <div className="flex items-center justify-between"><strong>DEX Intelligence</strong><button className={control} disabled={pools==="Loading…"} onClick={lookup}>Load pools</button></div>
    <p className="text-xs">CoinGecko ranking, including pairs outside the stress model. Reserves cannot establish active depth or guarantee execution.</p>
+   <DataAttribution compact className="pt-1" />
    {typeof pools==="string"?pools:pools&&<div className="space-y-2 text-xs">
      {pools.time} · {pools.rows.length} pools
      {pools.rows.map(p=><div key={p.address} className="rounded-lg bg-slate-900 p-3">

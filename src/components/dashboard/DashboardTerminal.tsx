@@ -40,6 +40,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Input } from "@/components/ui/input";
 import { ScenarioChart } from "@/components/dashboard/ScenarioChart";
 import { ConcentrationChart } from "@/components/dashboard/ConcentrationChart";
+import { DataAttribution } from "@/components/brand/DataAttribution";
 
 type FetchState =
   | { key: string; status: "error"; message: string; securityWarning?: string }
@@ -793,41 +794,25 @@ export function DashboardTerminal() {
               </Card>
 
               {/* Bottom Attribution & Disclaimer Box */}
-              <div className="rounded-xl border border-[#1C2433] bg-[#0B1019] p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs text-slate-400">
-                <div className="flex items-start gap-2.5">
-                  <AlertCircle className="h-4 w-4 text-slate-400 shrink-0 mt-0.5" />
-                  <p className="leading-relaxed">
-                    <strong className="text-slate-200">Methodological Note:</strong>{" "}
-                    Estimated exit values reflect an analytical AMM slippage model (
-                    <span className="font-mono text-slate-300">
-                      p / (depth + p)
-                    </span>
-                    ) under {report.scenario.label}. Real execution depends on aggregator routing
-                    (Jupiter), order-book depth, and market volatility. Market & DEX data powered
-                    by{" "}
-                    <a
-                      href="https://www.coingecko.com/en/api"
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="text-emerald-400 hover:underline"
-                    >
-                      CoinGecko API
-                    </a>{" "}
-                    and{" "}
-                    <a
-                      href="https://www.geckoterminal.com"
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="text-emerald-400 hover:underline"
-                    >
-                      GeckoTerminal
-                    </a>
-                    .
-                  </p>
+              <div className="rounded-xl border border-[#1C2433] bg-[#0B1019] p-4 flex flex-col gap-3 text-xs text-slate-400">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                  <div className="flex items-start gap-2.5">
+                    <AlertCircle className="h-4 w-4 text-slate-400 shrink-0 mt-0.5" />
+                    <p className="leading-relaxed">
+                      <strong className="text-slate-200">Methodological Note:</strong>{" "}
+                      Hypothetical balanced constant-product estimate (
+                      <span className="font-mono text-slate-300">
+                        P × D / (D + P) × (1 − shock)
+                      </span>
+                      ) under {report.scenario.label}. Real execution depends on aggregator routing
+                      (Jupiter), active concentrated liquidity, fees, and volatility.
+                    </p>
+                  </div>
+                  <Badge variant="neutral" className="shrink-0 self-start sm:self-center">
+                    Non-Custodial · Read-Only
+                  </Badge>
                 </div>
-                <Badge variant="neutral" className="shrink-0 self-start sm:self-center">
-                  Non-Custodial · Read-Only
-                </Badge>
+                <DataAttribution className="pt-2 border-t border-slate-800/70" />
               </div>
             </>
           )}

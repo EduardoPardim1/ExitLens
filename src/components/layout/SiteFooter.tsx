@@ -1,5 +1,6 @@
 import Link from "next/link";
-import { ExternalLink, Lock } from "lucide-react";
+import { Lock } from "lucide-react";
+import { DataAttribution } from "@/components/brand/DataAttribution";
 
 export function SiteFooter() {
   return (
@@ -18,24 +19,7 @@ export function SiteFooter() {
         </div>
 
         <div className="flex flex-wrap items-center gap-x-5 gap-y-2 text-xs text-slate-400">
-          <a
-            href="https://www.coingecko.com/en/api"
-            target="_blank"
-            rel="noopener noreferrer"
-            className="inline-flex items-center gap-1.5 hover:text-emerald-300 transition-colors"
-          >
-            <span>Powered by CoinGecko API</span>
-            <ExternalLink className="h-3 w-3" />
-          </a>
-          <a
-            href="https://www.geckoterminal.com"
-            target="_blank"
-            rel="noopener noreferrer"
-            className="inline-flex items-center gap-1.5 hover:text-emerald-300 transition-colors"
-          >
-            <span>On-chain DEX data via GeckoTerminal</span>
-            <ExternalLink className="h-3 w-3" />
-          </a>
+          <DataAttribution />
           <Link
             href="/methodology"
             className="hover:text-slate-200 transition-colors"
